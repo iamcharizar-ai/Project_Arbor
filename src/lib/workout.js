@@ -26,7 +26,7 @@
 // you are training (home = doorway bar + floor, gym = anything).
 import { categoryOf, canDo } from '../../core/meta.ts'
 import { valueOf } from '../../core/model.ts'
-import { analyse } from '../../core/coach.ts'
+import { analyse, trainable, syllabus } from '../../core/coach.ts'
 
 export const FOCUS = {
   full: { label: 'Full body', slots: ['balance', 'push', 'pull', 'legs', 'core', 'mobility'] },
@@ -65,15 +65,16 @@ const usable = (s, where) => (s.unit === 'reps' || s.unit === 'sec') && Array.is
 export function buildPools(skills, progress, where = 'home') {
   const a = analyse(skills, progress)
   const rankOf = (id) => a.rank.get(id) ?? 0
-  const reqMet = (id) => rankOf(id) >= 2 || a.superseded.has(id)
+  const ready = new Set(trainable(skills, progress).map(s => s.id))
+  const course = syllabus(skills)
   const pools = { build: {}, keep: {}, reach: {} }
   const add = (role, s) => { (pools[role][categoryOf(s)] ||= []).push(s) }
   for (const s of skills) {
-    if (!usable(s, where)) continue
+    if (!course.has(s.id) || !usable(s, where)) continue
     const r = rankOf(s.id)
     if (r === 1 || r === 2) add('build', s)
     else if (r === 3) { if (!a.superseded.has(s.id)) add('keep', s) }
-    else if (!a.superseded.has(s.id) && s.req.every(reqMet)) add('reach', s)
+    else if (ready.has(s.id)) add('reach', s)
   }
   return { pools, rank: a.rank, superseded: a.superseded }
 }
@@ -267,7 +268,7 @@ export function planFor(rx, role, setsWanted, prev) {
   if (!prev || !prev.length) {
     return fixed
       ? { targets: fill(String(rx.amount)), hint: `First time: aim for ${rx.amount} ${word} each set`, up: false }
-      : { targets: fill(''), hint: `Max effort each set. First tier at ${rx.amount} ${word}`, up: false }
+      : { targets: fill(''), hint: `Stop before form slips. First tier at ${rx.amount} ${word}`, up: false }
   }
   const at = (i) => prev[Math.min(i, prev.length - 1)]
   const step = (v) => (rx.unit === 'sec' ? (v >= 20 ? 5 : 2) : 1)

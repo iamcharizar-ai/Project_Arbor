@@ -137,7 +137,7 @@ const ExerciseCard = memo(function ExerciseCard({ ex, prev, status, onPick, onSw
               id={`in-${ex.uid}-${i}`}
               inputMode="numeric"
               value={set.v}
-              placeholder={ghost(i) || 'max'}
+              placeholder={ghost(i) || 'actual'}
               aria-label={`Set ${i + 1} ${head}`}
               onChange={(e) => setSet(ex.uid, i, { v: cleanNum(e.target.value) })}
               onFocus={(e) => e.target.select()}

@@ -10,7 +10,7 @@
 //    trains hard that evening; gym add-ons are drawn from that day's theme.
 //  • Old skills stay alive. At most one mastered skill that has gone stale is
 //    slipped in per day.
-import { GOALS, STRICT, WORKING_SIZE, canDo, categoryOf, gymOnly, type Category, type Where } from './meta.ts'
+import { WORKING_SIZE, canDo, categoryOf, gymOnly, type Category, type Where } from './meta.ts'
 import { rankOf, valueOf, type ArborState, type DayPlan, type Progress, type Rank, type Skill } from './model.ts'
 import { gymDayFor, type GymDay } from './schedule.ts'
 
@@ -18,8 +18,29 @@ const STALE_DAYS = 30
 /** push / pull / legs skills get at least one full day off between sessions */
 const REST_DAYS = 2
 const STRENGTH: Category[] = ['push', 'pull', 'legs']
-const MORNING_SLOTS = 5
-const GYM_SLOTS = 2
+const MORNING_SLOTS = 4
+const GYM_SLOTS = 1
+
+export const PATHS = ['handstand', 'lsit', 'pistol-squat', 'muscle-up', 'full-fl', 'full-planche', 'elbow-lever']
+
+export function route(skills: Skill[], goal: string): Skill[] {
+  const byId = new Map(skills.map(s => [s.id, s]))
+  const seen = new Set<string>()
+  const steps: Skill[] = []
+  function visit(id: string) {
+    const s = byId.get(id)
+    if (!s || seen.has(id)) return
+    seen.add(id)
+    s.req.forEach(visit)
+    steps.push(s)
+  }
+  visit(goal)
+  return steps
+}
+
+export function syllabus(skills: Skill[]) {
+  return new Set(PATHS.flatMap(id => route(skills, id).map(s => s.id)))
+}
 
 interface Graph {
   byId: Map<string, Skill>
@@ -41,7 +62,7 @@ function graphOf(skills: Skill[]): Graph {
     goalDist.set(id, d)
     for (const r of byId.get(id)?.req ?? []) walk(r, d + 1)
   }
-  for (const goal of GOALS) if (byId.has(goal)) walk(goal, 0)
+  for (const goal of PATHS) if (byId.has(goal)) walk(goal, 0)
   g = { byId, children, goalDist }
   graphs.set(skills, g)
   return g
@@ -66,18 +87,19 @@ export function analyse(skills: Skill[], progress: Progress): Analysis {
   return { rank, superseded }
 }
 
-/** Prerequisite satisfied: you've hit its entry criterion, or a harder skill you already have implies it. */
-const cleared = (a: Analysis, id: string) => (a.rank.get(id) ?? 0) >= 1 || a.superseded.has(id)
+/** Prerequisite satisfied: recorded the middle tier directly. */
+const cleared = (a: Analysis, id: string) => (a.rank.get(id) ?? 0) >= 2
 
 /** Trainable right now: started, or every prerequisite is cleared; never out-of-scope, mastered or superseded. */
 export function trainable(skills: Skill[], progress: Progress): Skill[] {
   const a = analyse(skills, progress)
+  const course = syllabus(skills)
   return skills.filter((s) => {
     const r = a.rank.get(s.id) ?? 0
-    if (r >= 3 || categoryOf(s) === 'out') return false
+    if (!course.has(s.id) || r >= 3 || categoryOf(s) === 'out') return false
     if (r >= 1) return true // you've logged it: keep building it
-    if (STRICT.has(s.id)) return s.req.every((id) => (a.rank.get(id) ?? 0) >= 2)
-    return !a.superseded.has(s.id) && s.req.every((id) => cleared(a, id))
+    return s.req.every((id) => cleared(a, id)) && (!a.superseded.has(s.id) ||
+      graphOf(skills).children.get(s.id)?.some(id => course.has(id) && !a.rank.get(id)) === true)
   })
 }
 
@@ -128,7 +150,7 @@ export function planDay(skills: Skill[], state: ArborState, day: string, gym: Gy
   const work = workingSet(skills, progress)
   const rested = (s: Skill) => {
     const last = progress[s.id]?.practiced
-    return !STRENGTH.includes(categoryOf(s)) || !last || daysBetween(last, day) >= REST_DAYS
+    return !last || daysBetween(last, day) >= (categoryOf(s) === 'mobility' ? 1 : REST_DAYS)
   }
   const pick = (pool: Skill[], cat: Category, where: Where, used: Set<string>) =>
     byRest(pool.filter((s) => categoryOf(s) === cat && canDo(s, where) && !used.has(s.id) && rested(s)), progress)[0]
@@ -138,22 +160,24 @@ export function planDay(skills: Skill[], state: ArborState, day: string, gym: Gy
   const morning: string[] = []
   const add = (s: Skill | undefined) => { if (s && morning.length < MORNING_SLOTS) { morning.push(s.id); used.add(s.id) } }
   const strength = STRENGTH.filter((c) => !gym.avoid.includes(c))
-  add(pick(work, 'balance', 'home', used))
-  for (const c of strength) add(pick(work, c, 'home', used))
+  if (!gym.avoid.includes('push')) add(pick(work, 'balance', 'home', used))
+  for (const c of strength) {
+    if (c === 'push' && morning.length) continue
+    add(pick(work, c, 'home', used))
+  }
   if (!gym.avoid.includes('core')) add(pick(work, 'core', 'home', used))
   add(pick(work, 'mobility', 'home', used))
-  // room left (e.g. two strength categories were off-limits): top up with whatever has rested longest
-  for (const s of byRest(work.filter((x) => canDo(x, 'home') && !used.has(x.id) && !gym.avoid.includes(categoryOf(x)) && categoryOf(x) !== 'bar' && rested(x)), progress)) add(s)
+  // Leave unused slots empty. Avoid doubling up within a category.
 
   // one stale mastered skill, so old skills don't rot
   const a = analyse(skills, progress)
-  const stale = skills
+  const course = syllabus(skills)
+  const stale = skills.filter(s => course.has(s.id) && !(categoryOf(s)==='balance' && gym.avoid.includes('push')) && !morning.some(id => categoryOf(graphOf(skills).byId.get(id)!) === categoryOf(s)))
     .filter((s) => a.rank.get(s.id) === 3 && !a.superseded.has(s.id) && categoryOf(s) !== 'out' && canDo(s, 'home') && !gym.avoid.includes(categoryOf(s)))
     .map((s) => ({ s, last: progress[s.id]?.practiced ?? (progress[s.id]?.at ?? '').slice(0, 10) }))
     .filter((x) => x.last && daysBetween(x.last, day) > STALE_DAYS)
     .sort((x, y) => (x.last < y.last ? -1 : 1))[0]
-  if (stale) {
-    if (morning.length >= MORNING_SLOTS) used.delete(morning.pop() as string)
+  if (stale && morning.length < MORNING_SLOTS) {
     morning.push(stale.s.id)
     used.add(stale.s.id)
   }
@@ -183,7 +207,7 @@ export function targetFor(skill: Skill, progress: Progress): string {
     const cur = valueOf(skill, rec)
     const next = skill.t.find((x) => x > cur)
     if (next == null) return `Hold ${skill.t[2]} ${skill.unit} — keep it sharp`
-    return cur > 0 ? `Beat ${cur} ${skill.unit} · next tier at ${next}` : `First target: ${skill.t[0]} ${skill.unit}`
+    return cur > 0 ? `Current ${cur} ${skill.unit} · next tier at ${next}` : `First target: ${skill.t[0]} ${skill.unit}`
   }
   const lvl = valueOf(skill, rec)
   const t = skill.tiers

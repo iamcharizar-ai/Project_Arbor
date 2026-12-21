@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useTree, statusOf, valueOf, setValue, tickNext, rec, staleInfo, skillById, STATUS_LABEL, STATUS_KEYS, RANK } from '../lib/store.js'
+import { lessons } from '../lib/lessons.js'
 import { Px, SkillIcon } from './Pixel.jsx'
 
 const TIER_NAMES = ['Unlocked', 'In progress', 'Mastered']
@@ -18,7 +19,7 @@ export default function Panel({ skill, onClose, onFocus }) {
 
   const commitDraft = () => {
     const n = Number(draft)
-    if (Number.isFinite(n) && n !== val) setValue(skill, n)
+    if (draft.trim() && Number.isFinite(n) && n !== val) setValue(skill, n)
     else setDraft(String(val))
   }
   const bump = (by) => setValue(skill, val + by)
@@ -40,6 +41,8 @@ export default function Panel({ skill, onClose, onFocus }) {
         </div>
       </div>
 
+      {lessons[skill.id] && <p className="panel-note">{lessons[skill.id]}</p>}
+      {skill.unit && <p className="panel-note">Current {val} · Best recorded {Math.max(val,tree.best[skill.id] || 0)} {skill.unit}</p>}
       {stale && (
         <p className={`callout ${stale.kind}`}>
           {stale.kind === 'stale'

@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { BUNDLED } from './bundledTree.js'
 import { createLedger } from '../../core/ledger.ts'
-import { canonicalId } from '../../core/model.ts'
+import { practiceDate } from '../../core/day.ts'
+import { planFor } from '../../core/coach.ts'
+import { canonicalId, emptyArbor, foldArbor } from '../../core/model.ts'
 
 // Local-first store. Progress + the PR log live in localStorage so the app
 // works offline. When the shared ledger is configured (VITE_SUPABASE_*), every
@@ -52,6 +54,8 @@ function pushToast(next) { toast = next; toastBus.emit() }
 
 let state = {
   skills: SKILLS,
+  shared: emptyArbor(),
+  best: {},
   progress: {},
   logLines: [],
   pulse: { n: 0, status: null },
@@ -90,6 +94,7 @@ function persist() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       progress: state.progress,
+      shared: state.shared, best: state.best,
       logLines: state.logLines,
     }))
   } catch { /* quota */ }
@@ -101,7 +106,9 @@ function hydrate() {
   // that the saved record is the truth (no zombie seed entries).
   const progress = sanitize(saved ? saved.progress : BUNDLED.progress)
   const logLines = Array.isArray(saved?.logLines) ? saved.logLines.slice(-LOG_CAP) : []
-  state = { ...state, progress, logLines }
+  const best = { ...saved?.best }
+  for (const l of logLines) best[l.id] = Math.max(best[l.id] || 0, l.from, l.to)
+  state = { ...state, progress, logLines, shared: saved?.shared || emptyArbor(), best }
 }
 
 hydrate()
@@ -216,6 +223,15 @@ export function dailyQuest(s = state) {
   return picks
 }
 
+export function practiceDays(s = state) {
+  const dates = new Set(s.logLines.map(l => l.date))
+  for (const [day, marks] of Object.entries(s.shared.practice)) {
+    if (Object.values(marks).some(m => m.done)) dates.add(day)
+    else if (s.logLines.filter(l => l.date === day).every(l => marks[l.id])) dates.delete(day)
+  }
+  return [...dates].sort()
+}
+
 export function weekStats(s = state) {
   const cutoff = dayKey(new Date(Date.now() - 6 * 86400000))
   let ticks = 0, ups = 0
@@ -224,11 +240,13 @@ export function weekStats(s = state) {
     ticks++
     if (l.up) ups++
   }
+  const practice = Object.entries(s.shared.practice).filter(([date])=>date>=cutoff)
+  if (practice.length) ticks = practice.reduce((n,[,marks])=>n+Object.values(marks).filter(m=>m.done).length,0)
   return { ticks, ups }
 }
 
 export function todayLog(s = state) {
-  const day = dayKey()
+  const day = trainingDay()
   return s.logLines.filter((l) => l.date === day).reverse()
 }
 
@@ -246,13 +264,13 @@ export function recentSkills(s = state, n = 8) {
 }
 
 export function streakDays(s = state) {
-  const days = new Set(s.logLines.map((l) => l.date))
+  const days = new Set(practiceDays(s))
   if (!days.size) return 0
   let streak = 0
-  const d = new Date()
+  const d = new Date(trainingDay()+'T12:00:00')
   // A tick today or yesterday can start the streak (don't break at midnight
   // before the session is logged).
-  if (!days.has(dayKey(d)) && !days.has(dayKey(new Date(Date.now() - 86400000)))) return 0
+  if (!days.has(dayKey(d)) && !days.has(dayKey(new Date(d.getTime() - 86400000)))) return 0
   if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1)
   while (days.has(dayKey(d))) {
     streak++
@@ -300,7 +318,7 @@ function applyValue(skill, value, { at = new Date().toISOString(), day = dayKey(
   const up = afterRank > RANK[before]
   if (fromVal !== newVal) {
     const line = {
-      ...(remote ? { ...stamp(new Date(at)), date: day } : stamp()), id: skill.id, name: skill.name,
+      ...(remote ? { ...stamp(new Date(at)), date: day } : { ...stamp(), date: day }), id: skill.id, name: skill.name,
       from: fromVal, to: newVal, unit: skill.unit || 'tier', status: after, up,
     }
     logLines = [...logLines, line].slice(-LOG_CAP)
@@ -315,17 +333,46 @@ function applyValue(skill, value, { at = new Date().toISOString(), day = dayKey(
   state = {
     ...state,
     progress: { ...state.progress, [skill.id]: r },
+    best: { ...state.best, [skill.id]: Math.max(state.best[skill.id] || 0, fromVal, newVal) },
     logLines,
     pulse: up && !remote ? { n: (state.pulse?.n || 0) + 1, status: after, skillId: skill.id } : state.pulse,
   }
   return newVal
 }
 
+export function trainingDay() {
+  return practiceDate()
+}
+
+export function todayPlan(tree, day) {
+  const progress = {}
+  for (const [id, r] of Object.entries(tree.progress)) {
+    progress[id] = { ...r, practiced: tree.shared.progress[id]?.practiced }
+  }
+  return planFor(SKILLS, { ...tree.shared, progress }, day)
+}
+
+function record(payload, day) {
+  let shared = state.shared
+  const { plan, frozen } = todayPlan(state, day)
+  if (!frozen) {
+    const data = { morning: JSON.stringify(plan.morning), gym: JSON.stringify(plan.gym) }
+    // Only publish once the first server replay has finished.
+    const event = sync.status === 'live' ? ledger.emit('plan', data, day)
+      : { day, type: 'plan', payload: data, at: '9999-12-31' }
+    shared = foldArbor(shared, [event])
+  }
+  state = { ...state, shared: foldArbor(shared, [ledger.emit('skill', payload, day)]) }
+}
+
 export function setValue(skill, value) {
-  const newVal = applyValue(skill, value)
+  const day = trainingDay()
+  const n = Math.max(0, Math.min(skill.unit ? Infinity : 3, Math.round(Number.isFinite(value) ? value : valueOf(skill))))
+  record({ skillId: skill.id, value: n, kind: skill.unit ? 'cur' : 'lvl' }, day)
+  applyValue(skill, n, { day })
   persist()
   bus.emit()
-  ledger.emit('skill', { skillId: skill.id, value: newVal, kind: skill.unit ? 'cur' : 'lvl' })
+
 }
 
 /**
@@ -333,11 +380,13 @@ export function setValue(skill, value) {
  * best). Keeps the number as it is; the skill still counts as "touched" locally
  * and in the ledger, so staleness and Life OS's practice rotation see it.
  */
-export function markPracticed(skill) {
-  state = { ...state, progress: { ...state.progress, [skill.id]: { ...rec(skill.id), asOf: dayKey() } } }
+export function markPracticed(skill, done = true) {
+  record({ skillId: skill.id, done }, trainingDay())
+  const asOf = state.shared.progress[skill.id]?.practiced || rec(skill.id).at?.slice(0,10)
+  state = { ...state, progress: { ...state.progress, [skill.id]: { ...rec(skill.id), asOf } } }
   persist()
   bus.emit()
-  ledger.emit('skill', { skillId: skill.id, done: true })
+
 }
 
 // ── shared ledger ───────────────────────────────────────────────────────────
@@ -346,12 +395,19 @@ const syncBus = createEmitter()
 export const useSync = () => useSyncExternalStore(syncBus.on, () => sync)
 
 function onLedgerEvents(events, boot) {
-  let changed = false
+  const shared = foldArbor(state.shared, events)
+  let changed = shared !== state.shared
+  const best = { ...state.best }
+  state = { ...state, shared }
   for (const ev of events) {
     const p = ev.payload || {}
     const skill = BY_ID.get(canonicalId(String(p.skillId || '')))
     if (!skill) continue
     const r = rec(skill.id)
+    if (typeof p.value === 'number' && p.value > (best[skill.id] || 0)) {
+      best[skill.id] = p.value
+      changed = true
+    }
     if (typeof p.value === 'number') {
       if (r.at && ev.at <= r.at) continue // already have this (or something newer)
       applyValue(skill, p.value, { at: ev.at, day: ev.day, remote: true })
@@ -362,6 +418,7 @@ function onLedgerEvents(events, boot) {
       changed = true
     }
   }
+  if (changed) state = { ...state, best }
   // First sync from this device: publish anything logged here before sync existed.
   if (boot) {
     for (const [id, r] of Object.entries(state.progress)) {
@@ -389,7 +446,7 @@ const ledger = createLedger({
   url: LEDGER_OFF ? undefined : import.meta.env.VITE_SUPABASE_URL,
   key: LEDGER_OFF ? undefined : import.meta.env.VITE_SUPABASE_ANON_KEY,
   app: 'arbor',
-  types: ['skill'],
+  types: ['skill', 'plan'],
   onEvents: onLedgerEvents,
   onStatus: (status, pending) => { sync = { status, pending }; syncBus.emit() },
 })

@@ -148,7 +148,7 @@ function WorkoutPlan({ onClose, onPick, onOpenWorkout }) {
                       </button>
                       <p className="wk-rx">
                         {p.mode === 'max' ? (
-                          <><b>{p.sets} x max {p.unit === 'sec' ? 'hold' : 'reps'}</b><span>aim for {p.amount}{p.unit === 'sec' ? ' sec' : ''}</span></>
+                          <><b>{p.sets} x controlled {p.unit === 'sec' ? 'hold' : 'reps'}</b><span>aim for {p.amount}{p.unit === 'sec' ? ' sec' : ''}</span></>
                         ) : (
                           <><b>{p.sets} x {p.amount}{p.unit === 'sec' ? ' sec' : ' reps'}</b></>
                         )}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import Today from './components/Today.jsx'
 import Tree from './components/Tree.jsx'
 import Panel from './components/Panel.jsx'
 import Search from './components/Search.jsx'
@@ -11,6 +12,7 @@ import { useTree, useDerived, useSync, weekStats, streakDays } from './lib/store
 import { useSessions } from './lib/sessions.js'
 
 export default function App() {
+  const [home, setHome] = useState(true)
   const tree = useTree()
   const stats = useDerived()
   const sync = useSync()
@@ -48,6 +50,7 @@ export default function App() {
     setSearchOpen(false)
     setLogOpen(false)
     setWorkoutOpen(false)
+    setHome(false)
     setSelected(skill)
     setFocus({ id: skill.id, t: Date.now() })
   }, [])
@@ -64,12 +67,13 @@ export default function App() {
           className="brand"
           type="button"
           title="ARBOR: show the whole tree"
-          onClick={() => { setSelected(null); setFilter('all'); setPillar(null); setOverview((n) => n + 1) }}
+          onClick={() => { setHome(false); setSelected(null); setFilter('all'); setPillar(null); setOverview((n) => n + 1) }}
         >
           <Wheel turns={stats.pts / 10} size={40} pulse={tree.pulse} />
           <span>ARBOR</span>
         </button>
         <nav className="rail-nav">
+          <button className="today-nav" onClick={() => {setHome(!home);setSelected(null)}}>{home ? 'Tree' : 'Today'}</button>
           <button type="button" className={logOpen ? 'on' : ''} onClick={() => { setLogOpen(true); setSearchOpen(false); setWorkoutOpen(false) }} title="Log a PR (Ctrl L)">
             <Px name="pencil" u={3} />
             <span>Log PR</span>
@@ -97,7 +101,7 @@ export default function App() {
       </aside>
 
       <main className="view-container">
-        <Tree
+        {home ? <Today select={setSelected} browse={() => setHome(false)} workout={() => setWorkoutOpen(true)} active={liveWorkout}/> : <Tree
           onSelect={setSelected}
           selectedId={selected?.id}
           focus={focus}
@@ -106,7 +110,7 @@ export default function App() {
           pillar={pillar}
           onPillar={setPillar}
           overview={overview}
-        />
+        />}
       </main>
 
       {selected && <Panel skill={selected} onClose={() => setSelected(null)} onFocus={goTo} />}
