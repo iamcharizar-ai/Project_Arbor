@@ -7,10 +7,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 
 const HERE = fileURLToPath(new URL('..', import.meta.url)), ROOT = join(HERE, '..')
-const from = (dir, name) => import(pathToFileURL(createRequire(join(ROOT, dir, 'package.json')).resolve(name)).href)
+export const from = (dir, name) => import(pathToFileURL(createRequire(join(ROOT, dir, 'package.json')).resolve(name)).href)
 const H = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Expose-Headers': '*', 'Content-Type': 'application/json' }
 
-function ledger(seed) {
+export function ledger(seed) {
   const rows = seed.map((e, i) => ({ device: 'fixture', payload: {}, id: randomUUID(), inserted_at: new Date(Date.parse(e.at) + (i % 1000)).toISOString(), ...e }))
   let clock = 0, lose = 0
   const test = (x, col, v) => {
@@ -39,7 +39,8 @@ function ledger(seed) {
   return new Promise((done) => s.listen(0, '127.0.0.1', () => done({ s, rows, url: `http://127.0.0.1:${s.address().port}`, loseAnswers: (n) => { lose = n } })))
 }
 
-/** run({ device, url, rows, of }): `url.arbor` and so on; `device()` is one phone, which may open any of them. */
+/** run({ device, url, rows, of }): `url.arbor` and so on; `device()` is one phone, which may open any of them; `state`, from
+ *  another's ctx.storageState({ indexedDB: true }), makes it the same phone on another day. */
 export async function withApps(apps, { today, seed = [] }, run) {
   const L = await ledger(seed)
   Object.assign(process.env, { VITE_SUPABASE_URL: L.url, VITE_SUPABASE_ANON_KEY: 'made-up', VITE_SUPABASE_DISABLE: '', VITE_HEALTH_PUSH: '' })
@@ -50,12 +51,12 @@ export async function withApps(apps, { today, seed = [] }, run) {
     for (const a of apps) {
       const vite = await from(a, 'vite'), createServer = vite.createServer ?? vite.default.createServer, cwd = process.cwd(); process.chdir(join(ROOT, a))
       const v = await createServer({ root: join(ROOT, a), server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' }); await v.listen(); process.chdir(cwd)
-      servers.push(v); url[a] = new URL(v.resolvedUrls.local[0]).origin
+      servers.push(v); url[a] = new URL(v.resolvedUrls.local[0]).origin; process.env[`VITE_${a.toUpperCase()}_URL`] = url[a] // an app started after this one links to it here, never to the real site
     }
     browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined })
     const ok = new Set(Object.values(url))
-    const device = async ({ size = { width: 375, height: 812 }, clock = `${today}T09:30:00`, motion = 'no-preference' } = {}) => {
-      const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block', reducedMotion: motion, hasTouch: true }), page = await ctx.newPage(), d = { ctx, page, cut: false, errors: [] }
+    const device = async ({ size = { width: 375, height: 812 }, clock = `${today}T09:30:00`, motion = 'no-preference', state } = {}) => {
+      const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block', reducedMotion: motion, hasTouch: true, ...(state ? { storageState: state } : {}) }), page = await ctx.newPage(), d = { ctx, page, cut: false, errors: [] }
       await page.clock.install({ time: new Date(clock) })
       page.setDefaultTimeout(8000); page.on('pageerror', (e) => d.errors.push(e.message))
       await page.route('**/*', (r) => { const o = new URL(r.request().url()).origin; return ok.has(o) || (o === L.url && !d.cut) ? r.continue() : r.abort() })
