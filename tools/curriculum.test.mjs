@@ -142,3 +142,10 @@ test('every taught step has a whole lesson', () => {
 test('time away is said even when the next step is something already begun', () => {
   const l = buildLesson(SKILLS, S(goals(['muscle-up'], 20, 'gym'), did('pushup', 33, { value: 15, kind: 'cur' }), did('dead-hang', 33, { value: 50, kind: 'cur' })), { day: D }); assert.equal(l.back, 33); assert.match(l.why, /33 days away/)
 })
+import { deedsOf } from '../core/deeds.ts'
+test('milestones: a first, a steady third, the full standard, a return, a goal; practice alone is none, and an undone day takes its own back', () => {
+  const of = (...l) => deedsOf(SKILLS, GOAL_LIST, S(...l)).map((d) => d.id.split(':').slice(0, 3).join(':'))
+  assert.deepEqual(of(did('situp', 5, { got: 4 }), did('situp', 3)), []); assert.deepEqual(of(did('situp', 9, { got: 21 }), did('situp', 7, { got: 21 }), did('situp', 5, { got: 25 })), ['arbor:first:situp', 'arbor:steady:situp', 'arbor:best:situp'].sort((a, b) => ['arbor:first:situp', 'arbor:best:situp', 'arbor:steady:situp'].indexOf(a) - ['arbor:first:situp', 'arbor:best:situp', 'arbor:steady:situp'].indexOf(b)))
+  assert.ok(of(did('lsit', 90, { got: 12 }), did('lsit', 2, { got: 11 })).includes('arbor:back:lsit')); const goal = deedsOf(SKILLS, GOAL_LIST, S(did('lsit', 2, { got: 11 })))[0]; assert.equal(goal.size, 3); assert.equal(goal.category, 'completion')
+  const a = did('situp', 4, { got: 30 }); assert.deepEqual(of(a, ev('skill', back(4), { skillId: 'situp', done: false }, '20:00:00')), [])
+})
