@@ -25,15 +25,19 @@ const put = (req, res) =>
   caches.open(CACHE).then((c) => c.put(req, res)).catch(() => {})
 
 /** Keep a page that came from the network, after everything it cannot start without. */
+const validBuildFile = (path, res) => cacheable(res) &&
+  (path.endsWith('.css') ? /^text\/css\b/i : /(?:java|ecma)script\b/i).test(res.headers.get('content-type') || '')
 async function keepPage(page) {
   const c = await caches.open(CACHE)
   const html = await page.clone().text()
   const needs = [...new Set(html.match(/\/assets\/[^"'\s)<>]+\.(?:js|css)\b/g) || [])]
   await Promise.all(needs.map(async (a) => {
-    if (await c.match(a)) return
+    const hit = await c.match(a)
+    if (hit && validBuildFile(a, hit)) return
     const res = await fetch(a)
     if (!res.ok) throw new Error(a + ' ' + res.status)
-    if (cacheable(res)) await c.put(a, res)
+    if (!validBuildFile(a, res)) throw new Error('Cannot keep ' + a)
+    await c.put(a, res)
   }))
   await c.put('/', page)
 }
@@ -49,6 +53,7 @@ async function precache() {
   const grab = async (path, essential) => {
     try {
       const res = await fetch(path)
+      if (essential && !validBuildFile(path, res)) throw new Error('Invalid build file ' + path)
       if (!res.ok) throw new Error(path + ' ' + res.status)
       if (!cacheable(res)) return null
       await c.put(path, res.clone())
