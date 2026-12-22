@@ -59,6 +59,9 @@ try {
   // a new version, and the line drops between its page and its scripts
   const two = path.join(dir, 'two'); fs.cpSync(root, two, { recursive: true }); let page = html
   for (const x of needs) { const y = x.replace(/-([^-.]+)\./, '-NEW$1.'); fs.renameSync(path.join(two, x), path.join(two, y)); page = page.split(x).join(y) }
+  // the scripts and styles ask for one another by name too, and in a real build those names always match
+  const named = needs.map((x) => [path.basename(x), path.basename(x.replace(/-([^-.]+)\./, '-NEW$1.'))])
+  for (const f of fs.readdirSync(path.join(two, 'assets')).filter((x) => /\.(js|css)$/.test(x))) { const at = path.join(two, 'assets', f), was = fs.readFileSync(at, 'utf8'); let now = was; for (const [x, y] of named) now = now.split(x).join(y); if (now !== was) fs.writeFileSync(at, now) }
   fs.writeFileSync(path.join(two, 'index.html'), page); root = two; state = 'page'
   const g = await open(); await g.waitForTimeout(3500); await g.close(); state = 'down'
   const h = await open(); await starts(h, 'offline after half an update'); await h.close(); ok('half an update, then offline: the version it had still starts')
