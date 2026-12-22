@@ -18,7 +18,7 @@ await withApps(['pokedex', 'lifeos'], { today: D0, seed: past }, async ({ device
   const later = async (d, clock, more = {}) => { const state = await d.ctx.storageState({ indexedDB: true }); await d.ctx.close(); const n = await device({ clock, state, ...more }); n.errors = d.errors; n.page.on('pageerror', (e) => n.errors.push(e.message)); return n }
   // the evening before: Life OS is open on one phone, and the Pokedex chooses on another
   let life = await device({ clock: `${D0}T15:00:00` }), dex = await device({ clock: `${D0}T15:05:00` })
-  await life.page.goto(url.lifeos); const was = await until(life.page, /^(?!Charmander Lv 1$)/); await shot(life.page, 'a-evening')
+  await life.page.goto(url.lifeos); const was = await until(life.page, /Lv (?!1$)/); await shot(life.page, 'a-evening')
   // a phone that goes offline before anything is chosen
   let lost = await device({ size: small, clock: `${D0}T14:30:00` }); await lost.page.goto(url.lifeos); await until(lost.page, /Persian/); await lost.page.waitForTimeout(900); lost.cut = true
   await goals(dex.page); await dex.page.getByRole('button', { name: 'Begin a new one beside it' }).click(); await dex.page.getByRole('button', { name: 'Squirtle' }).click(); await dex.page.getByRole('button', { name: 'Begin tomorrow' }).click(); await chosen(1)
