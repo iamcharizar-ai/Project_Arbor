@@ -25,6 +25,7 @@ Progress is a local notepad: PRs persist in `localStorage` and work offline (ins
     npm run validate   # skill graph + pictogram coverage check
 
 - **Drag** to pan, **scroll / pinch** to zoom, **double-click** empty space to zoom in, arrow keys / `+` `-` / `0` when the tree is focused
+- **Today** gives one lesson, **Goals** shows the curricula and everything on record, **Tree** is the whole map
 - **Ctrl+K** — jump to a skill · **Ctrl+L** — log a PR (search, last session, next unlocks, +1 / tick)
 - **Workout** (dice button in the rail) — rolls a random calisthenics session from your own progress: mostly skills you're building (Unlocked / In progress), at most one Mastered skill kept sharp and one Locked "next unlock" to reach for. Home or Gym, Full body / Push / Pull / Legs + core, swap any exercise. Logic: `src/lib/workout.js`. Start it and it runs like Strong's workout screen: a SET / PREVIOUS / REPS-or-SEC table per exercise with ghost targets from last time (+1 rep per set; once every set matched your best, the last set goes for a new best), tick sets as you go, resume after closing the tab, and a finish summary that saves new bests to the tree. Live workout and history live in `src/lib/sessions.js`, on this device only (Strong's `workout` ledger event would tick Gym in Life OS, so it is not used).
 - Point at a skill to see its cross-branch prerequisites; click it for the detail panel
@@ -43,15 +44,16 @@ The tree is one `<canvas>` (no per-node DOM, no graph library). The render loop 
 
 `core/` is the part of Arbor that other apps embed (Life OS and Strong): the skill list, the event fold, the ledger client, the pixel figures and **the coach**. `npm run core` regenerates `core/skills.ts` from the data and copies `core/` into the sibling repos.
 
-The coach (`core/coach.ts`) decides what to practise each day, by rule, with no server:
+**Goals and lessons.** You choose up to three goals (`core/goals.ts`: ten curricula, each a few named stages over the tree's own prerequisites). Everything else is worked out from evidence, never stored:
 
-- A **working set** of a few skills per category (push, pull, core, legs, balance, mobility, bar), chosen from what is trainable and weighted toward the goal skills in `core/meta.ts`. It depends only on progress, so it changes only when you move a skill forward.
-- Each day takes the skills practised longest ago, by what was actually logged. A missed day reshuffles nothing.
-- The morning block avoids what the gym trains that evening (`core/schedule.ts`); gym add-ons are skills that need gym equipment.
-- Strength skills get a day off between sessions; one stale mastered skill is slipped in per day.
-- Movement arts (kicks, flips, breaking, dance) stay browsable in the tree but are never auto-suggested.
+- `core/mastery.ts` reads a state for each skill (learning, achieved, consistent on three separate days, mastered, maintaining, due a retest) and each kind of record (reps, hold, added weight, help, landing rate, standard). A best never goes away when today's ability drops.
+- `core/lesson.ts` builds one lesson: a warm-up, the single next step, a test when it would say something, and other goals only if the time allows. It fits 10 to 45 minutes and the floor, your home kit or the gym. Pushing, pulling and legs get a day off, counted across Arbor and Strong. After two misses it goes back a step once. After two weeks away it is lighter and starts with something you had.
+- `src/lib/teach.js` holds what a coach would say for each taught step. A skill with no lesson is on the tree to track and is never prescribed.
+- Strong's sets are read as evidence from its own `workout` rows. A pull-up there clears the same step here, and Arbor never writes it again.
 
-Preview a week of plans with `node tools/coach-preview.mjs`.
+Events: `arbor_goals` (latest wins), `lesson` (one row for one finished lesson), and `skill` rows that also carry the best set, how it went and any help. With no goals chosen, the older rotation in `core/coach.ts` still answers, so nothing changes until you choose.
+
+`npm test` covers the rules, and that every shared copy in the other apps is up to date. `node --experimental-strip-types tools/lesson-room.mjs` walks the whole path through Life OS, Arbor and Strong in a browser, on made-up data.
 
 ### Sync
 

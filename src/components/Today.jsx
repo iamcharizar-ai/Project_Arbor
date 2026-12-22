@@ -1,15 +1,15 @@
-import React, { useState, useEffect } from 'react'
-import { useTree, todayPlan, trainingDay, skillById, statusOf, markPracticed, practiceDays, useSync, valueOf } from '../lib/store.js'
-import { PATHS, route, targetFor } from '../../core/coach.ts'
-import { practicedOn, rankOf } from '../../core/model.ts'
-import { gymOnly } from '../../core/meta.ts'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useTree, coachState, trainingDay, skillById, useSync, setGoals } from '../lib/store.js'
+import { SKILLS } from '../../core/skills.ts'
+import { GOAL_BY_ID, PLACE_HAS, PLACE_NAME, kitOf } from '../../core/goals.ts'
+import { TIMES, buildLesson, comesNext, courseOf } from '../../core/lesson.ts'
+import { STATE_NAME, recordsOf, daysOf } from '../../core/mastery.ts'
+import { lessonOn } from '../../core/model.ts'
+import { begin, useLive } from '../lib/live.js'
+import { PREP } from '../lib/teach.js'
 import { SkillIcon } from './Pixel.jsx'
-import { lessons } from '../lib/lessons.js'
-import './today.css'
 
-export default function Today({ select, browse, workout, active }) {
-  const tree = useTree()
-  const sync = useSync()
+export const useDay = () => {
   const [day, setDay] = useState(trainingDay)
   useEffect(() => {
     const update = () => setDay(trainingDay())
@@ -17,64 +17,98 @@ export default function Today({ select, browse, workout, active }) {
     window.addEventListener('focus', update)
     return () => { clearInterval(id); window.removeEventListener('focus', update) }
   }, [])
-  const [goal, choose] = useState(() => {
-    try { const id = localStorage.getItem('arbor-path'); if (PATHS.includes(id)) return id } catch {}
-    return PATHS[0]
-  })
-  const paths = PATHS.map(id => route(tree.skills, id))
-  const steps = paths[PATHS.indexOf(goal)]
-  const { plan, frozen } = todayPlan(tree, day)
-  const done = id => practicedOn(tree.shared, day, id)
-  const passed = s => rankOf(s, tree.progress[s.id]) >= (s.id === goal ? 3 : 2)
-  const days = practiceDays(tree)
-  const all = [...plan.morning, ...plan.gym]
-  const block = (ids, name) => ids.length > 0 && <section>
-    <h2>{name} <small>{ids.filter(done).length} / {ids.length}</small></h2>
-    {ids.map(id => {
-      const s = skillById(id)
-      if (!s) return <p key={id}>Unknown skill · {id}</p>
-      const goals = paths.flatMap((path,i) => path.includes(s) ? [skillById(PATHS[i]).name] : [])
-      return <article key={id} className={done(id) ? 'checked' : ''}>
-        <button className="lesson-name" onClick={() => select(s)}>
-          <SkillIcon id={id} size={2} status={done(id) ? 'mastered' : 'unlocked'}/>
-          <span><small>{goals.slice(0,2).join(' · ') || s.branch}</small><b>{s.name} ›</b></span>
-        </button>
-        <p>{lessons[id] || s.note}</p>
-        <footer><button onClick={() => select(s)}>{targetFor(s, tree.progress)} · Log</button>
-        <button aria-pressed={done(id)} onClick={() => markPracticed(s,!done(id))}>{done(id) ? '✓ Practised' : 'Mark practice'}</button></footer>
-      </article>
-    })}
-  </section>
-  return <div className="today"><div className="course">
-    <header><div><small>Arbor / {day} · {sync.status === 'off' ? 'This device' : sync.status}</small>
-      <h1>Today’s practice</h1>
-      <p>{all.length && all.every(done) ? 'Session complete. Your next plan follows your practice.' : frozen ? 'Your plan is set for the day.' : 'Preview · Your first log keeps this plan in place.'}</p>
-    </div><button onClick={browse}>Skill tree ↗</button></header>
-    <div className="course-grid"><div>
-      {active && <button className="resume" onClick={workout}>Resume workout →</button>}
-      {block(plan.morning,'At home')}
-      {block(plan.gym,'With Strong')}
-      {!all.length && <article>Rest day. Explore a path or review your records.</article>}
-      <p className="helper">Mark practice to keep your current level. Tap a skill to record a measurement. Tap Practised again to undo the check.</p>
-    </div>
-    <aside>
-      <section className="path"><small>Study a path</small>
-      <select aria-label="Study a path" value={goal} onChange={e => {
-        choose(e.target.value)
-        try { localStorage.setItem('arbor-path',e.target.value) } catch {}
-      }}>{PATHS.map(id => <option key={id} value={id}>{skillById(id).name}</option>)}</select>
-      <progress value={steps.filter(passed).length} max={steps.length}/>
-      <p>{steps.filter(passed).length} of {steps.length} · Reach the middle tier of each prerequisite and the final tier of your goal.</p>
-      {steps.map(s => {
-        const ready = s.req.every(id => rankOf(skillById(id),tree.progress[id]) >= 2)
-        return <button key={s.id} onClick={() => select(s)} className="rung">
-          <SkillIcon id={s.id} status={passed(s) ? 'mastered' : 'unlocked'}/>
-          <span>{s.name}<small>{gymOnly(s) ? 'Gym' : 'Home'} · {passed(s) ? 'Cleared' : ready || rankOf(s,tree.progress[s.id]) ? 'Build' : 'Prerequisites'}</small></span>
-          <strong>{valueOf(s) || '–'} {s.unit || 'tier'}</strong>
-        </button>
-      })}</section>
-      <section className="path"><small>Practice history · {days.length} days</small>
-      {days.slice(-5).reverse().map(d => <p key={d}>{d} · {[...new Set([...Object.entries(tree.shared.practice[d] || {}).filter(([,m])=>m.done).map(([id])=>id),...tree.logLines.filter(l=>l.date===d && !tree.shared.practice[d]?.[l.id]).map(l=>l.id)])].map(id=>skillById(id)?.name).join(', ')}</p>)}</section>
-    </aside></div>
+  return day
+}
+export const KIND = { prep: 'Warm up', learn: 'Learn', practice: 'Practise', support: 'Also', keep: 'Keep', check: 'Test' }
+const unitOf = (s) => (s.unit === 'sec' ? 's' : s.unit === 'reps' ? '' : ' kg')
+export const setsText = (p) => {
+  const s = p.skill && skillById(p.skill)
+  if (!s) return `${p.minutes} min`
+  if (p.kind === 'check') return 'One honest try'
+  return p.target === null ? `${p.sets} rounds` : `${p.sets} × ${p.target}${unitOf(s)}`
+}
+
+/** The figure on its ground: what you are about to do, big enough to read. */
+export function Stage({ id, children, small }) {
+  return <div className={`stage ${small ? 'stage-s' : ''}`}><SkillIcon id={id} size={small ? 4 : 6} status="unlocked" className="stage-fig" />{children}</div>
+}
+
+export function GoalStrip({ course, onOpen }) {
+  const { goal, steps, done, cleared } = course
+  const at = course.next[0]
+  return <button className="goal-row" onClick={onOpen}>
+    <SkillIcon id={goal.id} size={2} status={done ? 'mastered' : 'unlocked'} />
+    <span className="goal-text"><b>{goal.name}</b><small>{done ? 'Every step met' : `${at.stage} · ${at.skill.name}`}</small>
+      <span className="pips" role="img" aria-label={`${cleared} of ${steps.length} steps met`}>{steps.map((x) => <i key={x.skill.id} className={x.cleared ? 'on' : x === at ? 'now' : ''} />)}</span>
+    </span>
+  </button>
+}
+
+export default function Today({ openLesson, openGoals, select, browse, workout, activeWorkout }) {
+  const tree = useTree(), sync = useSync(), live = useLive(), day = useDay()
+  const s = coachState(tree), goals = s.goals
+  const [pick, setPick] = useState({})
+  const minutes = pick.minutes ?? goals?.minutes ?? 20, place = pick.place ?? goals?.place ?? 'home'
+  const [again, setAgain] = useState(false)
+  const done = lessonOn(s, day)
+  const doneSkills = useMemo(() => Object.entries(s.practice[day] ?? {}).filter(([, x]) => x.done).map(([id]) => id), [s, day])
+  const lesson = useMemo(() => (goals?.ids.length ? buildLesson(SKILLS, s, { day, minutes, place, ...(done ? { not: doneSkills } : {}) }) : null), [s, day, minutes, place, goals, done, doneSkills])
+  const courses = useMemo(() => (goals?.ids ?? []).map((id) => courseOf(SKILLS, s, id, day)).filter(Boolean), [s, goals, day])
+  const change = (x) => { const n = { minutes, place, ...x }; setPick(n); if (goals) setGoals(goals.ids, n.minutes, n.place) }
+
+  if (!goals?.ids.length) return <div className="page"><div className="page-in">
+    <Stage id="handstand" />
+    <h1>What do you want to learn?</h1>
+    <p className="lead">Pick up to three. Arbor works out what each one needs, and gives you the next thing to practise.</p>
+    <button className="go" onClick={openGoals}>Choose goals</button>
+    <button className="quiet" onClick={browse}>Look through the whole tree</button>
+  </div></div>
+
+  const focus = lesson && skillById(lesson.focus), course = lesson && GOAL_BY_ID.get(lesson.goal)
+  const rec = focus && recordsOf(focus, daysOf(focus, s))[0]
+  const start = () => { begin(lesson); openLesson() }
+  return <div className="page"><div className="page-in">
+    {live ? <>
+      <Stage id={live.lesson.focus} />
+      <small className="over">Lesson in progress</small>
+      <h1>{skillById(live.lesson.focus).name}</h1>
+      <p className="lead">Part {Math.min(live.at + 1, live.lesson.parts.length)} of {live.lesson.parts.length}. It is all still here.</p>
+      <button className="go" onClick={openLesson}>Continue</button>
+    </> : done && !again ? <>
+      <Stage id={done.focus || 'handstand'} />
+      <small className="over">{done.minutes} {done.minutes === 1 ? 'minute' : 'minutes'} today</small>
+      <h1>Practice done</h1>
+      <p className="lead">Next time: {comesNext(SKILLS, s, done.goal, day) || 'pick up where you left off'}.</p>
+      {lesson && <button className="quiet" onClick={() => setAgain(true)}>Practise something else</button>}
+    </> : lesson ? <>
+      <Stage id={lesson.focus} />
+      <small className="over">{course.name} · {lesson.stage}</small>
+      <h1>{focus.name}</h1>
+      <p className="lead">{lesson.why}{rec && !lesson.back ? <span className="best"> Your best: {rec.text}.</span> : null}</p>
+      <button className="go" onClick={start}>Start · {lesson.minutes} min</button>
+      <div className="fit">
+        <div role="group" aria-label="Time">{TIMES.map((m) => <button key={m} aria-pressed={m === minutes} onClick={() => change({ minutes: m })}>{m}<small>min</small></button>)}</div>
+        <div role="group" aria-label="Where">{Object.entries(PLACE_NAME).map(([k, n]) => <button key={k} aria-pressed={k === place} title={PLACE_HAS[k]} onClick={() => change({ place: k })}>{n}</button>)}</div>
+        <p className="hint">{PLACE_HAS[place]}</p>
+      </div>
+      <ol className="plan">{lesson.parts.map((p, i) => <li key={i} className={`k-${p.kind}`}>
+        {p.skill ? <button onClick={() => select(skillById(p.skill))}><SkillIcon id={p.skill} status={p.skill === lesson.focus ? 'unlocked' : 'locked'} /><span><b>{skillById(p.skill).name}</b><small>{KIND[p.kind]} · {p.kind === 'support' || p.kind === 'keep' ? p.why : kitOf(skillById(p.skill))}</small></span></button>
+          : <div><i className="dot" /><span><b>{PREP[p.prep].name}</b><small>{KIND.prep}</small></span></div>}
+        <em>{setsText(p)}</em></li>)}</ol>
+      {lesson.skipped.length > 0 && <details className="why"><summary>Why not something else?</summary><ul>{lesson.skipped.map((x) => <li key={x.skill}><b>{skillById(x.skill).name}</b> {x.why}</li>)}</ul></details>}
+    </> : <>
+      <Stage id="lsit-compression" />
+      <h1>Nothing fits here</h1>
+      <p className="lead">Try another place, or choose another goal.</p>
+      <button className="go" onClick={() => change({ place: 'gym' })}>See it for the gym</button>
+    </>}
+
+    <section className="block"><header><h2>Goals</h2><button onClick={openGoals}>Change</button></header>
+      {courses.map((c) => <GoalStrip key={c.goal.id} course={c} onOpen={openGoals} />)}</section>
+    <nav className="more" aria-label="More">
+      <button onClick={browse}>Whole tree</button>
+      <button onClick={workout}>{activeWorkout ? 'Resume free workout' : 'Free workout'}</button>
+    </nav>
+    {sync.status === 'error' || sync.pending > 0 ? <p className="hint sync-line">{sync.pending ? `${sync.pending} waiting to sync. Nothing is lost.` : 'Offline. Everything is kept on this device.'}</p> : null}
   </div></div>
 }

@@ -44,7 +44,7 @@ export type Where = 'home' | 'gym'
 
 // Needs rings, dip bars, a low bar, a pole, a rope, or a bar with clearance — gym only.
 // Home is a doorway pull-up bar, parallettes, an ab wheel, a band and light dumbbells.
-const GYM_ONLY = new Set([
+export const GYM_SET = new Set([
   'rto-support-hold', 'rto-dip', 'ring-dip', 'straight-arm-rto-dip', 'iron-cross-fly', 'iron-cross', 'maltese', 'victorian-cross',
   'pelican-curl', 'hefesto',
   'dip', 'weighted-dip', 'chest-dip', 'archer-dip', 'korean-dip', 'elbow-dip', 'russian-dip', 'impossible-dip',
@@ -61,7 +61,7 @@ const GYM_ONLY = new Set([
 ])
 
 export const canDo = (s: Skill, where: Where): boolean =>
-  where === 'gym' ? true : !(GYM_ONLY.has(s.id) || s.branch === 'Bar Dynamics')
+  where === 'gym' ? true : !(GYM_SET.has(s.id) || s.branch === 'Bar Dynamics')
 
 export const gymOnly = (s: Skill): boolean => !canDo(s, 'home')
 

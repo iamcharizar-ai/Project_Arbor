@@ -1,22 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useTree, statusOf, valueOf, setValue, tickNext, rec, staleInfo, skillById, STATUS_LABEL, STATUS_KEYS, RANK } from '../lib/store.js'
-import { lessons } from '../lib/lessons.js'
+import { useTree, statusOf, valueOf, setValue, tickNext, rec, skillById, STATUS_LABEL } from '../lib/store.js'
+import { coachState, trainingDay } from '../lib/store.js'
+import { MEASURE_NAME, STATE_MEANS, STATE_NAME, recordsOf, standing } from '../../core/mastery.ts'
+import { TAUGHT, kitOf } from '../../core/goals.ts'
+import { How } from './Lesson.jsx'
 import { Px, SkillIcon } from './Pixel.jsx'
 
-const TIER_NAMES = ['Unlocked', 'In progress', 'Mastered']
+const TIER_NAMES = ['First', 'Second', 'Full']
 
 export default function Panel({ skill, onClose, onFocus }) {
   const tree = useTree()
   const status = statusOf(skill, tree.progress)
   const val = valueOf(skill, tree.progress)
   const r = rec(skill.id, tree.progress)
-  const stale = staleInfo(skill, tree.progress)
-  const fellBelow = (r.maxRank || 0) > RANK[status]
   const [draft, setDraft] = useState(String(val))
   useEffect(() => { setDraft(String(val)) }, [val, skill.id])
   const tiers = skill.t || []
   const reqs = useMemo(() => (skill.req || []).map(skillById).filter(Boolean), [skill])
 
+  const s = coachState(tree), st = standing(skill, s, trainingDay(), reqs.every((q) => (s.progress[q.id]?.cur ?? 0) > 0 || !q.unit))
+  const recs = recordsOf(skill, st.days), log = st.days.slice(-6).reverse()
   const commitDraft = () => {
     const n = Number(draft)
     if (draft.trim() && Number.isFinite(n) && n !== val) setValue(skill, n)
@@ -27,7 +30,7 @@ export default function Panel({ skill, onClose, onFocus }) {
   return (
     <aside className="panel" key={skill.id} aria-label={`${skill.name} details`}>
       <button className="icon-btn panel-close" onClick={onClose} aria-label="Close"><Px name="close" /></button>
-      <div className={`status-tag ${status}`}>{STATUS_LABEL[status]}</div>
+      <div className={`st st-${st.state}`} title={STATE_MEANS[st.state]}>{STATE_NAME[st.state]}</div>
       {(r.adapt || 0) > 0 && (
         <div className="callout adapt"><Px name="gear" /> climbed back x{r.adapt}</div>
       )}
@@ -37,23 +40,11 @@ export default function Panel({ skill, onClose, onFocus }) {
           <h2 className="panel-title">
             {skill.star && <Px name="star" className="gold" />} {skill.name}
           </h2>
-          <p className="panel-branch">{skill.branch}</p>
+          <p className="panel-branch">{skill.branch} · {kitOf(skill)}</p>
         </div>
       </div>
 
-      {lessons[skill.id] && <p className="panel-note">{lessons[skill.id]}</p>}
-      {skill.unit && <p className="panel-note">Current {val} · Best recorded {Math.max(val,tree.best[skill.id] || 0)} {skill.unit}</p>}
-      {stale && (
-        <p className={`callout ${stale.kind}`}>
-          {stale.kind === 'stale'
-            ? `Untouched for ${stale.days} days. Retest it.`
-            : `Mastered ${stale.days} days ago. Physical skills perish, so re-verify.`}
-        </p>
-      )}
-      {fellBelow && (
-        <p className="callout memory">Was {STATUS_LABEL[STATUS_KEYS[r.maxRank]]} before. Climb back to earn a gear.</p>
-      )}
-
+      <p className="panel-note">{STATE_MEANS[st.state]}{st.state === 'achieved' ? ` Shown on ${st.steady} of 3 days.` : ''}{st.note ? ` ${st.note}.` : ''}</p>
       {skill.unit ? (
         <>
           <div className="stepper">
@@ -121,7 +112,7 @@ export default function Panel({ skill, onClose, onFocus }) {
 
       {status !== 'mastered' && (
         <button className="primary" type="button" onClick={() => tickNext(skill)}>
-          Tick next tier
+          Met the next standard
         </button>
       )}
 
@@ -141,11 +132,11 @@ export default function Panel({ skill, onClose, onFocus }) {
         </div>
       )}
 
+      {recs.length > 0 && <div className="panel-recs"><h3>Records</h3>{recs.map((x) => <p key={x.measure}><b>{x.text}</b><span>{MEASURE_NAME[x.measure]}</span><small>{x.day}{x.from === 'strong' ? ' · Strong' : ''}</small></p>)}</div>}
+      {log.length > 0 && <div className="panel-recs"><h3>Practice</h3>{log.map((d) => <p key={d.day}><b>{d.got !== undefined ? `${d.got} ${skill.unit ?? 'tier'}` : d.of ? `${d.hit} of ${d.of}` : 'Practised'}</b><span>{d.q === 'clean' ? 'Clean' : d.q === 'shaky' ? 'Shaky' : d.q === 'miss' ? 'Not that day' : ''}</span><small>{d.day}{d.from === 'strong' ? ' · Strong' : ''}</small></p>)}</div>}
+      <How id={skill.id} open />
+      {!TAUGHT.has(skill.id) && <p className="panel-note">No lesson is written for this one. It is on the tree to track, and the coach will not give it to you.</p>}
       {skill.note && <p className="panel-note">{skill.note}</p>}
-      {status === 'mastered' && <p className="panel-flavor">Mastered</p>}
-      <p className="panel-asof">
-        {r.asOf ? `last logged ${r.asOf}` : 'not logged yet'} · saved on this device
-      </p>
     </aside>
   )
 }

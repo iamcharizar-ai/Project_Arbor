@@ -1,0 +1,285 @@
+// Builds one lesson: the single next thing to practise towards what you chose, what gets you ready for it, and only as much
+// round it as the time allows. Pure and repeatable: the same evidence, day, time and place give the same lesson in every app.
+import { analyse, route } from './coach.ts'
+import { GOAL_BY_ID, GOAL_LIST, fits, placeOf, stepsOf, type Goal, type Stage } from './goals.ts'
+import { daysBetween, effective, recordsOf, standing, type Standing } from './mastery.ts'
+import { categoryOf, type Category } from './meta.ts'
+import type { ArborState, DayPlan, Place, Skill } from './model.ts'
+import { GYM_WEEK, gymDayFor, nextGymDay, type GymDay } from './schedule.ts'
+
+export type PartKind = 'prep' | 'learn' | 'practice' | 'support' | 'keep' | 'check'
+export interface Part {
+  kind: PartKind
+  /** what is practised; a warm-up has none */
+  skill?: string
+  /** which warm-up */
+  prep?: Prep
+  minutes: number
+  sets: number
+  /** aim of each set, in the skill's unit; null for a skill judged by its standard */
+  target: number | null
+  rest: number
+  why: string
+}
+export type Prep = 'wrists' | 'shoulders' | 'hips' | 'trunk'
+export interface Skipped { skill: string; why: string }
+export interface Lesson {
+  goal: string
+  stage: string
+  focus: string
+  /** one sentence: why this, today */
+  why: string
+  minutes: number
+  place: Place
+  parts: Part[]
+  /** steps on your goals that were ready, and why they are not today's */
+  skipped: Skipped[]
+  /** days since any practice, when it has been long enough to matter */
+  back?: number
+  /** your own goals are resting or cannot be done here: something easy instead */
+  light?: boolean
+  /** the harder step this one stands in for, after two hard sessions on it */
+  easier?: string
+}
+export interface LessonAsk { day: string; minutes?: number; place?: Place; gym?: GymDay; /** skills already done today: the lesson is about something else */ not?: readonly string[]; goal?: string }
+
+export const TIMES = [10, 20, 30, 45] as const
+/** Two weeks away: start lighter. */
+export const AWAY_DAYS = 14
+const LONG_AWAY = 45
+const STRENGTH: Category[] = ['push', 'pull', 'legs']
+/** Skills whose sets are attempts, landed or not. */
+export const TRIES = new Set(['freestanding-kickups', 'handstand-bail', 'waist-pullup', 'muscle-up', 'skin-the-cat', 'banded-muscle-up-transition'])
+
+export const catName: Record<Category, string> = { push: 'pushing', pull: 'pulling', core: 'core', legs: 'legs', balance: 'balance', mobility: 'mobility', bar: 'bar work', out: 'other' }
+
+const byIdCache = new WeakMap<readonly Skill[], Map<string, Skill>>()
+const index = (skills: readonly Skill[]) => { let m = byIdCache.get(skills); if (!m) byIdCache.set(skills, (m = new Map(skills.map((s) => [s.id, s])))); return m }
+
+/** The last day anything was practised at all, before `day`. */
+export function lastPractice(s: ArborState, day: string): string | undefined {
+  const days = [...Object.entries(s.practice).filter(([, l]) => Object.values(l).some((x) => x.done)).map(([d]) => d), ...Object.entries(s.lessons ?? {}).filter(([, l]) => Object.values(l).some((x) => x.done)).map(([d]) => d)].filter((d) => d < day).sort()
+  return days[days.length - 1]
+}
+
+export interface Step { skill: Skill; stage: string; s: Standing; cleared: boolean; ready: boolean; needs: Skill[] }
+export interface Course { goal: Goal; steps: Step[]; stage: Stage; stageNo: number; next: Step[]; done: boolean; cleared: number }
+
+/** Where a goal stands: every step, the stage you are in, and what is open to practise. */
+export function courseOf(skills: Skill[], s: ArborState, goalId: string, day: string): Course | null {
+  const goal = GOAL_BY_ID.get(goalId)
+  if (!goal) return null
+  const by = index(skills), progress = effective(skills, s, undefined)
+  const a = analyse(skills, progress)
+  const stageBy = new Map(goal.stages.flatMap((g) => g.steps.map((id) => [id, g.name] as const)))
+  const order = stepsOf(goal), line = route(skills, goalId).sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id))
+  // once a harder step on this line has been met, the ones under it are behind you: they are not asked for again
+  const past = new Set<string>()
+  const mark = (id: string) => { for (const r of by.get(id)?.req ?? []) if (!past.has(r)) { past.add(r); mark(r) } }
+  for (const k of line) if ((a.rank.get(k.id) ?? 0) >= 1) mark(k.id)
+  const clear = (id: string) => (a.rank.get(id) ?? 0) >= 2 || past.has(id)
+  const steps = line.map((skill): Step => {
+    const needs = skill.req.filter((r) => !clear(r)).map((r) => by.get(r)!).filter(Boolean)
+    const ready = needs.length === 0 || (a.rank.get(skill.id) ?? 0) >= 1
+    return { skill, stage: stageBy.get(skill.id) ?? '', s: standing(skill, s, day, ready), cleared: skill.id === goalId ? (a.rank.get(skill.id) ?? 0) >= 3 : clear(skill.id), ready, needs }
+  })
+  const next = steps.filter((x) => !x.cleared && x.ready)
+  const stageNo = Math.max(0, goal.stages.findIndex((g) => g.steps.some((id) => !steps.find((x) => x.skill.id === id)?.cleared)))
+  const done = steps.every((x) => x.cleared)
+  return { goal, steps, stage: goal.stages[done ? goal.stages.length - 1 : stageNo], stageNo: done ? goal.stages.length - 1 : stageNo, next, done, cleared: steps.filter((x) => x.cleared).length }
+}
+
+/** Two sessions running that did not come off, with nothing easier practised since. */
+export function stuckOn(st: Standing): boolean {
+  const l = st.days.filter((d) => d.q)
+  return l.length >= 2 && l.slice(-2).every((d) => d.q === 'miss')
+}
+
+const prepFor = (c: Category): Prep => (c === 'balance' || c === 'push' ? 'wrists' : c === 'pull' || c === 'bar' ? 'shoulders' : c === 'legs' || c === 'mobility' ? 'hips' : 'trunk')
+const restFor = (s: Skill): number => (categoryOf(s) === 'mobility' ? 30 : categoryOf(s) === 'balance' ? 60 : s.unit === 'reps' && (s.t?.[2] ?? 0) >= 20 ? 60 : 90)
+
+/** What to aim for in each set: inside today's ability, so the sets look like the skill. */
+export function targetSet(skill: Skill, st: Standing, ease = 1): number | null {
+  if (!skill.unit || !skill.t) return null
+  if (!st.now && !st.best) return Math.max(1, Math.round(skill.t[0] * 0.5))
+  const lastQ = [...st.days].reverse().find((d) => d.q)?.q
+  const share = (lastQ === 'clean' ? 0.8 : lastQ === 'miss' ? 0.55 : 0.7) * ease
+  return Math.max(1, Math.round((st.now || st.best) * share))
+}
+
+function partFor(kind: PartKind, skill: Skill, st: Standing, minutes: number, ease: number, why: string): Part {
+  const target = targetSet(skill, st, ease), rest = restFor(skill)
+  const work = target === null ? 40 : skill.unit === 'sec' ? target + 5 : Math.min(60, target * 3 + 5)
+  const sets = Math.max(kind === 'keep' ? 1 : 2, Math.min(kind === 'practice' ? 6 : 4, Math.floor((minutes * 60 + rest) / (work + rest))))
+  return { kind, skill: skill.id, minutes, sets, target, rest, why }
+}
+
+/** Would a test tell us something? Close to the next mark, or long enough since the last one. */
+const worthTesting = (skill: Skill, st: Standing, day: string): boolean => {
+  if (!skill.unit || stuckOn(st)) return false
+  const tested = [...st.days].reverse().find((d) => d.test)
+  if (!st.now) return st.days.length >= 2
+  return (st.next !== null && st.now >= st.next * 0.85 && (!tested || daysBetween(tested.day, day) >= 3)) || !tested || daysBetween(tested.day, day) >= 14
+}
+
+export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): Lesson | null {
+  const { day } = ask
+  const place = ask.place ?? full.goals?.place ?? 'home', want = ask.minutes ?? full.goals?.minutes ?? 20
+  const ids = (ask.goal ? [ask.goal] : full.goals?.ids ?? []).filter((id) => GOAL_BY_ID.has(id))
+  if (!ids.length) return null
+  // today's own practice does not change today's lesson while it is being done; a workout in Strong today does
+  const s: ArborState = {
+    ...full,
+    practice: Object.fromEntries(Object.entries(full.practice).filter(([d]) => d < day)),
+    history: Object.fromEntries(Object.entries(full.history ?? {}).map(([id, h]) => [id, Object.fromEntries(Object.entries(h).filter(([d]) => d < day))])),
+  }
+  const gym = ask.gym ?? gymFor(full, day)
+  const by = index(skills), not = new Set(ask.not ?? [])
+  const lastAny = lastPractice(full, day)
+  const away = lastAny ? daysBetween(lastAny, day) : 0, back = away >= AWAY_DAYS
+  const ease = away >= LONG_AWAY ? 0.5 : back ? 0.7 : 1
+  const minutes = away >= LONG_AWAY && !ask.minutes ? Math.min(want, 20) : want
+
+  // when each kind of work was last done, in either app
+  const worked = new Map<Category, { day: string; strong: boolean }>()
+  const note = (c: Category, d: string, strong: boolean) => { const w = worked.get(c); if (!w || d > w.day) worked.set(c, { day: d, strong }) }
+  for (const [d, l] of Object.entries(s.practice)) for (const [id, x] of Object.entries(l)) if (x.done && by.has(id)) note(categoryOf(by.get(id)!), d, false)
+  const strongToday = new Set<string>()
+  for (const g of Object.values(full.gym ?? {})) {
+    if (g.gone || g.day > day) continue
+    for (const id of Object.keys(g.skills)) { if (by.has(id)) note(categoryOf(by.get(id)!), g.day, true); if (g.day === day) strongToday.add(id) }
+    for (const c of gymAvoid(g.name)) note(c, g.day, true)
+  }
+  const trainedToday = [...worked.values()].some((w) => w.strong && w.day === day)
+
+  const skipped: Skipped[] = []
+  interface Cand { step: Step; course: Course; order: number; goalLast: string; easier?: string }
+  const open: Cand[] = []
+  const seen = new Set<string>()
+  const courses = ids.map((id) => courseOf(skills, s, id, day)).filter((c): c is Course => Boolean(c))
+  courses.forEach((course, order) => {
+    const goalLast = course.steps.reduce((m, x) => ((x.s.last ?? '') > m ? x.s.last! : m), '')
+    for (let step of course.next) {
+      let easier: string | undefined
+      if (stuckOn(step.s)) {
+        // two hard sessions: the hardest thing under it that you can already do, until it has been done again
+        const lastMiss = step.s.last!
+        const under = step.skill.req.map((r) => course.steps.find((x) => x.skill.id === r)).filter((x): x is Step => Boolean(x))
+        const down = under.find((x) => (x.s.last ?? '') <= lastMiss)
+        if (down) { easier = step.skill.id; step = down }
+      }
+      const k = step.skill, c = categoryOf(k)
+      if (seen.has(k.id)) continue
+      seen.add(k.id)
+      const w = worked.get(c)
+      const rest = STRENGTH.includes(c) && w && daysBetween(w.day, day) < 2
+      const why = not.has(k.id) ? 'Done today.'
+        : strongToday.has(k.id) ? 'Already done in Strong today. It counts here.'
+        : !fits(k, place) ? `Needs ${placeOf(k) === 'gym' ? 'the gym' : 'your home kit'}.`
+        : rest ? (w.strong ? `Strong worked your ${catName[c]} ${daysBetween(w.day, day) ? 'yesterday' : 'today'}.` : `You worked on ${catName[c]} yesterday.`)
+        : place !== 'gym' && !trainedToday && gym.avoid.includes(c) ? `Next in Strong: ${gym.name}.`
+        : ''
+      if (why) { skipped.push({ skill: k.id, why }); continue }
+      open.push({ step, course, order, goalLast, ...(easier ? { easier } : {}) })
+    }
+  })
+  // the goal left longest comes first, then the step left longest, then the order the goals were chosen in
+  open.sort((x, y) => (x.goalLast < y.goalLast ? -1 : x.goalLast > y.goalLast ? 1 : 0) || x.order - y.order || ((x.step.s.last ?? '') < (y.step.s.last ?? '') ? -1 : (x.step.s.last ?? '') > (y.step.s.last ?? '') ? 1 : 0))
+
+  // what you have reached and not shown for a while; kept alive one at a time
+  const stale = courses.flatMap((course, order) => course.steps.filter((x) => x.s.bestRank >= 2 && (x.s.state === 'retesting' || (x.s.last && daysBetween(x.s.last, day) >= 30)) && fits(x.skill, place) && !not.has(x.skill.id) && !strongToday.has(x.skill.id) && !(STRENGTH.includes(categoryOf(x.skill)) && worked.has(categoryOf(x.skill)) && daysBetween(worked.get(categoryOf(x.skill))!.day, day) < 2) && (place === 'gym' || trainedToday || !gym.avoid.includes(categoryOf(x.skill)))).map((step) => ({ step, course, order, goalLast: '' } as Cand)))
+    // the furthest you got on that goal says the most
+    .sort((x, y) => y.course.steps.indexOf(y.step) - x.course.steps.indexOf(x.step) || x.order - y.order)
+
+  let main = open[0]
+  let review = false
+  // after a break, start from something you had: it says where you are, and it is a kinder first set
+  if (stale[0] && (back || !main)) { if (back && main && main.step.s.bestRank < 1) { main = stale[0]; review = true } else if (!main) { main = stale[0]; review = true } }
+  // nothing on your goals is due: something gentle, so that a rest day is still a day you can finish
+  let light = false
+  if (!main && !ask.goal) {
+    const easy = GOAL_LIST.filter((g) => !ids.includes(g.id)).map((g) => courseOf(skills, s, g.id, day)).filter((x): x is Course => Boolean(x))
+      .flatMap((course) => course.next.map((step): Cand => ({ step, course, order: 0, goalLast: '' })))
+      .filter((x) => ['mobility', 'balance', 'core'].includes(categoryOf(x.step.skill)) && fits(x.step.skill, place) && !not.has(x.step.skill.id) && !strongToday.has(x.step.skill.id) && !gym.avoid.includes(categoryOf(x.step.skill)))
+      .sort((x, y) => ((x.step.s.last ?? '') < (y.step.s.last ?? '') ? -1 : (x.step.s.last ?? '') > (y.step.s.last ?? '') ? 1 : 0) || (categoryOf(x.step.skill) === 'mobility' ? 0 : 1) - (categoryOf(y.step.skill) === 'mobility' ? 0 : 1))
+    if (easy[0]) { main = easy[0]; light = true }
+  }
+  if (!main) return null
+  const k = main.step.skill, st = main.step.s, c = categoryOf(k)
+  const parts: Part[] = []
+  const total = light ? Math.min(minutes, 15) : minutes
+  let left = total
+  const prep = minutes <= 10 ? 2 : minutes <= 20 ? 3 : 5
+  parts.push({ kind: 'prep', prep: prepFor(c), minutes: prep, sets: 1, target: null, rest: 0, why: 'Get the joints ready.' }); left -= prep
+  const test = worthTesting(k, st, day) || review
+  const testMin = test && k.unit ? 2 : 0
+  const others = light ? [] : open.filter((x) => x !== main && x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c)
+  const keep = !review && !light ? stale.find((x) => x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c) : undefined
+  const focusMin = Math.min(minutes >= 45 ? 15 : minutes >= 30 ? 12 : minutes >= 20 ? 10 : left - testMin, left - testMin)
+  parts.push(partFor(st.days.length || st.now ? 'practice' : 'learn', k, st, focusMin, ease, whyThis(main, review, back, away))); left -= focusMin
+  if (testMin) { parts.push({ kind: 'check', skill: k.id, minutes: testMin, sets: 1, target: st.next ?? st.best, rest: 0, why: st.next !== null ? `The next mark is ${st.next} ${k.unit}.` : 'See where it stands.' }); left -= testMin }
+  const used = new Set<Category>([c])
+  for (const o of others) {
+    if (left < 5 || parts.length >= 6) break
+    const oc = categoryOf(o.step.skill)
+    if (used.has(oc)) continue
+    const m = Math.min(left, minutes >= 45 ? 9 : 8)
+    used.add(oc); parts.push(partFor('support', o.step.skill, o.step.s, m, ease, o.course === main.course ? `On the way to ${main.course.goal.name.toLowerCase()}.` : `For ${o.course.goal.name.toLowerCase()}.`)); left -= m
+  }
+  if (keep && left >= 3 && !used.has(categoryOf(keep.step.skill))) { const m = Math.min(4, left); parts.push(partFor('keep', keep.step.skill, keep.step.s, m, ease, keep.step.s.last ? `Last done ${daysBetween(keep.step.s.last, day)} days ago.` : 'Keep it alive.')); left -= m }
+  // time nobody needs goes back to the main thing, within reason; a lesson may simply be shorter than asked
+  const focusPart = parts.find((p) => p.skill === k.id && p.kind !== 'check')!
+  if (left > 0) { const more = Math.min(left, (light ? 10 : 14) - focusPart.minutes); if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why)) }
+  return {
+    goal: main.course.goal.id, stage: main.step.stage, focus: k.id, why: focusPart.why, minutes: parts.reduce((n, p) => n + p.minutes, 0), place, parts, skipped,
+    ...(back ? { back: away } : {}), ...(light ? { light } : {}), ...(main.easier ? { easier: main.easier } : {}),
+  }
+
+  function whyThis(m: Cand, isReview: boolean, isBack: boolean, gone: number): string {
+    const g = m.course.goal.name.toLowerCase()
+    if (light) return 'Your goals are resting today. This keeps you moving.'
+    if (m.easier) return `${by.get(m.easier)!.name} was too hard twice running. Do this once, then go back to it.`
+    if (isBack && !isReview) return `${gone} days away, so today is lighter.`
+    if (isReview) return isBack ? `${gone} days away. See what stayed before adding anything.` : 'You had this. See where it stands now.'
+    const up = m.course.steps.filter((x) => !x.cleared && x.skill.req.includes(m.step.skill.id))[0]
+    if (m.step.skill.id === m.course.goal.id) return `This is the ${g} itself.`
+    if (up) return `${up.skill.name} opens after this.`
+    return `A step towards ${g}.`
+  }
+}
+
+// ── the gym ─────────────────────────────────────────────────────────────────
+const gymAvoid = (name: string): Category[] => GYM_WEEK.find((g) => g.name === name)?.avoid ?? []
+/** The session that comes next in the split, from the workouts Strong has logged. */
+export const gymFor = (s: ArborState, day: string): GymDay => {
+  const l: Record<string, { type: string }> = {}
+  for (const g of Object.values(s.gym ?? {})) if (!g.gone && g.day <= day) l[g.day] = { type: g.name }
+  return Object.keys(l).length ? nextGymDay(l, day) : gymDayFor(day)
+}
+
+/** The day's plan, for the apps that show a list: the lesson's skills, and one drill for the gym if a goal needs the gym. */
+export function goalPlan(skills: Skill[], s: ArborState, day: string, gym?: GymDay): DayPlan | null {
+  if (!s.goals?.ids.length) return null
+  const l = buildLesson(skills, s, { day, ...(gym ? { gym } : {}) })
+  const morning = [...new Set((l?.parts ?? []).map((p) => p.skill).filter((x): x is string => Boolean(x)))]
+  const by = index(skills), at = gym ?? gymFor(s, day)
+  const g = buildLesson(skills, s, { day, place: 'gym', gym: at })
+  const drill = (g?.parts ?? []).map((p) => p.skill).find((id) => id && !morning.includes(id) && placeOf(by.get(id)!) === 'gym' && at.addon.includes(categoryOf(by.get(id)!)))
+  return { morning, gym: drill ? [drill] : [] }
+}
+
+/** What a finished lesson leaves for next time, in one line. */
+export function comesNext(skills: Skill[], s: ArborState, goalId: string, day: string): string {
+  const c = courseOf(skills, s, goalId, day)
+  if (!c) return ''
+  if (c.done) return `${c.goal.name}: every step met.`
+  const n = c.next[0]
+  return n ? `${n.skill.name}${n.s.next !== null && n.skill.unit ? ` · next mark ${n.s.next} ${n.skill.unit}` : ''}` : ''
+}
+
+/** The last thing that got better on your goals, if it was recent enough to still be news. */
+export function latestGain(skills: Skill[], s: ArborState, day: string, within = 21): { skill: Skill; text: string; day: string } | null {
+  let top: { skill: Skill; text: string; day: string } | null = null
+  for (const id of s.goals?.ids ?? []) for (const x of courseOf(skills, s, id, day)?.steps ?? []) for (const r of recordsOf(x.skill, x.s.days)) if (r.was !== undefined && daysBetween(r.day, day) <= within && (!top || r.day > top.day)) top = { skill: x.skill, text: r.text, day: r.day }
+  return top
+}

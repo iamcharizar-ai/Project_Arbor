@@ -3,7 +3,7 @@ import { BUNDLED } from './bundledTree.js'
 import { createLedger } from '../../core/ledger.ts'
 import { practiceDate } from '../../core/day.ts'
 import { planFor } from '../../core/coach.ts'
-import { canonicalId, emptyArbor, foldArbor } from '../../core/model.ts'
+import { asArbor, canonicalId, emptyArbor, foldArbor } from '../../core/model.ts'
 
 // Local-first store. Progress + the PR log live in localStorage so the app
 // works offline. When the shared ledger is configured (VITE_SUPABASE_*), every
@@ -16,10 +16,10 @@ const LOG_CAP = 400
 
 export const STATUS_KEYS = ['locked', 'unlocked', 'inprogress', 'mastered']
 export const STATUS_LABEL = {
-  locked: 'Locked',
-  unlocked: 'Unlocked',
-  inprogress: 'In progress',
-  mastered: 'Mastered',
+  locked: 'Not yet',
+  unlocked: 'First standard',
+  inprogress: 'Second standard',
+  mastered: 'Full standard',
 }
 export const RANK = { locked: 0, unlocked: 1, inprogress: 2, mastered: 3 }
 export const POINTS = { locked: 0, unlocked: 10, inprogress: 25, mastered: 60 }
@@ -108,7 +108,7 @@ function hydrate() {
   const logLines = Array.isArray(saved?.logLines) ? saved.logLines.slice(-LOG_CAP) : []
   const best = { ...saved?.best }
   for (const l of logLines) best[l.id] = Math.max(best[l.id] || 0, l.from, l.to)
-  state = { ...state, progress, logLines, shared: saved?.shared || emptyArbor(), best }
+  state = { ...state, progress, logLines, shared: asArbor(saved?.shared), best }
 }
 
 hydrate()
@@ -289,7 +289,7 @@ function stamp(d = new Date()) {
  * Apply a new value. `remote` = it came from the ledger (another device, or
  * Life OS / Strong): same bookkeeping, but no toast, no celebration, no re-emit.
  */
-function applyValue(skill, value, { at = new Date().toISOString(), day = dayKey(), remote = false } = {}) {
+function applyValue(skill, value, { at = new Date().toISOString(), day = dayKey(), remote = false, quiet = remote } = {}) {
   const prev = rec(skill.id)
   const before = statusOf(skill)
   const fromVal = valueOf(skill)
@@ -322,7 +322,7 @@ function applyValue(skill, value, { at = new Date().toISOString(), day = dayKey(
       from: fromVal, to: newVal, unit: skill.unit || 'tier', status: after, up,
     }
     logLines = [...logLines, line].slice(-LOG_CAP)
-    if (!remote) pushToast({
+    if (!quiet) pushToast({
       id: Date.now(),
       msg: up ? `${skill.name} > ${STATUS_LABEL[after]}` : `${skill.name}  ${fromVal} > ${newVal} ${line.unit}`,
       status: after,
@@ -335,7 +335,7 @@ function applyValue(skill, value, { at = new Date().toISOString(), day = dayKey(
     progress: { ...state.progress, [skill.id]: r },
     best: { ...state.best, [skill.id]: Math.max(state.best[skill.id] || 0, fromVal, newVal) },
     logLines,
-    pulse: up && !remote ? { n: (state.pulse?.n || 0) + 1, status: after, skillId: skill.id } : state.pulse,
+    pulse: up && !quiet ? { n: (state.pulse?.n || 0) + 1, status: after, skillId: skill.id } : state.pulse,
   }
   return newVal
 }
@@ -344,12 +344,52 @@ export function trainingDay() {
   return practiceDate()
 }
 
-export function todayPlan(tree, day) {
+let coachFor = null, coachVal = null
+/** Everything the coach reads: the shared evidence, with this device's own numbers on top. */
+export function coachState(tree = state) {
+  if (coachFor && coachFor[0] === tree.shared && coachFor[1] === tree.progress) return coachVal
   const progress = {}
   for (const [id, r] of Object.entries(tree.progress)) {
     progress[id] = { ...r, practiced: tree.shared.progress[id]?.practiced }
   }
-  return planFor(SKILLS, { ...tree.shared, progress }, day)
+  coachFor = [tree.shared, tree.progress]
+  return (coachVal = { ...tree.shared, progress })
+}
+
+export const todayPlan = (tree, day) => planFor(SKILLS, coachState(tree), day)
+
+/** What you are working towards, for every app. */
+export function setGoals(ids, minutes, place) {
+  const day = trainingDay()
+  state = { ...state, shared: foldArbor(state.shared, [ledger.emit('arbor_goals', { ids: JSON.stringify(ids.slice(0, 3)), minutes, place }, day)]) }
+  persist()
+  bus.emit()
+}
+
+/**
+ * A finished lesson, written once: one row for each skill and one for the lesson. A practice set is not a claim about your limit,
+ * so your current number moves only when a set beat it or when you tested it on purpose.
+ */
+export function saveLesson({ id, day, goal, focus, minutes, entries }) {
+  if (state.shared.lessons?.[day]?.[id]) return
+  const events = []
+  for (const e of entries) {
+    const skill = BY_ID.get(e.skill)
+    if (!skill) continue
+    const payload = { skillId: skill.id, done: true, lesson: id }
+    for (const k of ['got', 'q', 'load', 'help', 'hit', 'of']) if (e[k] !== undefined && e[k] !== null) payload[k] = e[k]
+    if (e.test) payload.test = true
+    const now = valueOf(skill)
+    const value = e.got !== undefined && (e.test || e.got > now) && e.got !== now && !(e.help > 0) ? e.got : undefined
+    if (value !== undefined) { payload.value = value; payload.kind = skill.unit ? 'cur' : 'lvl' }
+    record(payload, day)
+    if (value !== undefined) applyValue(skill, value, { day, quiet: true })
+    else state = { ...state, progress: { ...state.progress, [skill.id]: { ...rec(skill.id), asOf: day } } }
+  }
+  events.push(ledger.emit('lesson', { id, goal, focus, minutes, skills: JSON.stringify(entries.map((e) => e.skill)) }, day))
+  state = { ...state, shared: foldArbor(state.shared, events) }
+  persist()
+  bus.emit()
 }
 
 function record(payload, day) {
@@ -446,7 +486,7 @@ const ledger = createLedger({
   url: LEDGER_OFF ? undefined : import.meta.env.VITE_SUPABASE_URL,
   key: LEDGER_OFF ? undefined : import.meta.env.VITE_SUPABASE_ANON_KEY,
   app: 'arbor',
-  types: ['skill', 'plan'],
+  types: ['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'],
   onEvents: onLedgerEvents,
   onStatus: (status, pending) => { sync = { status, pending }; syncBus.emit() },
 })

@@ -5,7 +5,7 @@ import { planFor, syllabus, trainable } from '../core/coach.ts'
 import { emptyArbor,foldArbor } from '../core/model.ts'
 import { practiceDate } from '../core/day.ts'
 import { categoryOf, gymOnly } from '../core/meta.ts'
-import { lessons } from '../src/lib/lessons.js'
+import { TEACH as lessons } from '../src/lib/teach.js'
 import { gymDayFor } from '../core/schedule.ts'
 const day='2026-12-21'
 test('all guided steps have lessons and correct equipment',()=>{

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import Today from './components/Today.jsx'
+import Goals from './components/Goals.jsx'
+import Lesson from './components/Lesson.jsx'
 import Tree from './components/Tree.jsx'
 import Panel from './components/Panel.jsx'
 import Search from './components/Search.jsx'
@@ -10,9 +12,28 @@ import AdaptationOverlay from './components/AdaptationOverlay.jsx'
 import { Px, Wheel } from './components/Pixel.jsx'
 import { useTree, useDerived, useSync, weekStats, streakDays } from './lib/store.js'
 import { useSessions } from './lib/sessions.js'
+import { begin, getLive, useLive } from './lib/live.js'
+import { buildLesson } from '../core/lesson.ts'
+import { lessonOn } from '../core/model.ts'
+import { SKILLS } from '../core/skills.ts'
+import { coachState, getState, trainingDay } from './lib/store.js'
+
+// Life OS opens Arbor at the lesson itself. With no goals yet, or the day's lesson already done, Today says so instead.
+const fromLifeOs = new URLSearchParams(location.search).get('open') === 'lesson'
+const startAsked = () => {
+  const s = coachState(getState()), day = trainingDay()
+  if (getLive()) return true
+  if (lessonOn(s, day)) return false
+  const l = buildLesson(SKILLS, s, { day })
+  return Boolean(l && begin(l))
+}
 
 export default function App() {
-  const [home, setHome] = useState(true)
+  const [view, setView] = useState('today')
+  const [lesson, setLesson] = useState(() => fromLifeOs && Boolean(getLive()))
+  const [waiting, setWaiting] = useState(() => fromLifeOs && !getLive())
+  const live = useLive()
+  const home = view !== 'tree', setHome = (on) => setView(on ? 'today' : 'tree')
   const tree = useTree()
   const stats = useDerived()
   const sync = useSync()
@@ -46,6 +67,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Another device may have changed the goals or finished today's lesson: hear from the ledger first, but not for long.
+  useEffect(() => {
+    if (!waiting) return undefined
+    const go = () => { setWaiting(false); if (startAsked()) setLesson(true) }
+    if (sync.status !== 'connecting') { go(); return undefined }
+    const t = setTimeout(go, 3000)
+    return () => clearTimeout(t)
+  }, [waiting, sync.status])
+
   const goTo = useCallback((skill) => {
     setSearchOpen(false)
     setLogOpen(false)
@@ -73,18 +103,10 @@ export default function App() {
           <span>ARBOR</span>
         </button>
         <nav className="rail-nav">
-          <button className="today-nav" onClick={() => {setHome(!home);setSelected(null)}}>{home ? 'Tree' : 'Today'}</button>
+          {[['today', 'Today', 'target'], ['goals', 'Goals', 'star'], ['tree', 'Tree', 'grid']].map(([k, n, g]) => <button key={k} type="button" aria-current={view === k ? 'page' : undefined} className={`${view === k ? 'on' : ''} ${k === 'today' && live ? 'live' : ''}`} onClick={() => { setView(k); setSelected(null) }}><Px name={g} u={3} /><span>{n}</span></button>)}
           <button type="button" className={logOpen ? 'on' : ''} onClick={() => { setLogOpen(true); setSearchOpen(false); setWorkoutOpen(false) }} title="Log a PR (Ctrl L)">
             <Px name="pencil" u={3} />
-            <span>Log PR</span>
-          </button>
-          <button type="button" className={searchOpen ? 'on' : ''} onClick={() => { setSearchOpen(true); setLogOpen(false); setWorkoutOpen(false) }} title="Find a skill (Ctrl K)">
-            <Px name="search" u={3} />
-            <span>Search</span>
-          </button>
-          <button type="button" className={`${workoutOpen ? 'on' : ''} ${liveWorkout ? 'live' : ''}`} onClick={() => { setWorkoutOpen(true); setSearchOpen(false); setLogOpen(false) }} title={liveWorkout ? 'Workout in progress: resume' : 'Roll a random calisthenics workout'}>
-            <Px name="dice" u={3} />
-            <span>Workout</span>
+            <span>Log</span>
           </button>
         </nav>
         <div className="rail-stats" title={`${stats.pts} / ${stats.max} XP · lifetime ${(vitality * 100).toFixed(1)}%`}>
@@ -101,7 +123,8 @@ export default function App() {
       </aside>
 
       <main className="view-container">
-        {home ? <Today select={setSelected} browse={() => setHome(false)} workout={() => setWorkoutOpen(true)} active={liveWorkout}/> : <Tree
+        {view === 'tree' && <button type="button" className="find" aria-label="Find a skill" title="Find a skill" onClick={() => { setSearchOpen(true); setLogOpen(false); setWorkoutOpen(false) }}><Px name="search" u={2} /></button>}
+        {view === 'today' ? waiting ? <p className="page wait" role="status">Getting your lesson ready</p> : <Today openLesson={() => setLesson(true)} openGoals={() => setView('goals')} select={setSelected} browse={() => setView('tree')} workout={() => setWorkoutOpen(true)} activeWorkout={liveWorkout} /> : view === 'goals' ? <Goals select={setSelected} back={() => setView('today')} /> : <Tree
           onSelect={setSelected}
           selectedId={selected?.id}
           focus={focus}
@@ -117,6 +140,7 @@ export default function App() {
       <Search open={searchOpen} onClose={() => setSearchOpen(false)} onPick={goTo} />
       <LogDrawer open={logOpen} onClose={() => setLogOpen(false)} onPick={goTo} />
       <WorkoutDrawer open={workoutOpen} onClose={() => setWorkoutOpen(false)} onPick={goTo} />
+      {lesson && <Lesson close={() => { setLesson(false); setView('today') }} select={setSelected} />}
       <Toast />
     </div>
   )

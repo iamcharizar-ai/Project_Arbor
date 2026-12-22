@@ -50,4 +50,10 @@ if (!process.argv.includes('--local')) {
     writeFileSync(join(dest, 'README.md'), banner.replace('// ', '') + '\nShared Arbor core: skill tree, coach, event fold, ledger client, pixel figures.\n')
     console.log(`copied core → ${app}/src/arbor-core`)
   }
+  // The Pokedex reads practice and lessons with the same fold, and needs nothing else.
+  const linked = join(ROOT, '..', 'pokedex', 'src', 'linked')
+  if (existsSync(linked)) {
+    writeFileSync(join(linked, 'arbor-model.ts'), '// COPIED from arbor/core/model.ts by `npm run core` there: edit it there, not here.\n// The Pokedex needs only the fold, to read the same plans, practice and lessons Life OS reads.\n' + readFileSync(join(ROOT, 'core', 'model.ts'), 'utf8'))
+    console.log('copied model → pokedex/src/linked/arbor-model.ts')
+  }
 }

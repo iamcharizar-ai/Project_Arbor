@@ -6,3 +6,4 @@ dist/
 public/__fixture.json
 sprite-sheet.png
 *.local
+tools/.cache/

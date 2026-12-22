@@ -11,7 +11,8 @@
     "validate": "node tools/arbor-validate.mjs",
     "icons": "node tools/make-icons.mjs",
     "sprites": "node tools/sprite-sheet.mjs",
-    "core": "node tools/build-core.mjs"
+    "core": "node tools/build-core.mjs",
+    "test": "node --experimental-strip-types --test tools/practice.test.mjs tools/curriculum.test.mjs tools/shared.test.mjs"
   },
   "dependencies": {
     "@fontsource/pixelify-sans": "^5.3.0",

@@ -13,6 +13,7 @@
 import { WORKING_SIZE, canDo, categoryOf, gymOnly, type Category, type Where } from './meta.ts'
 import { rankOf, valueOf, type ArborState, type DayPlan, type Progress, type Rank, type Skill } from './model.ts'
 import { gymDayFor, type GymDay } from './schedule.ts'
+import { goalPlan } from './lesson.ts'
 
 const STALE_DAYS = 30
 /** push / pull / legs skills get at least one full day off between sessions */
@@ -194,10 +195,10 @@ export function planDay(skills: Skill[], state: ArborState, day: string, gym: Gy
   return { morning, gym: gymPicks }
 }
 
-/** Today's plan: the frozen one if a device already published it, else freshly computed. */
+/** Today's plan: the frozen one if a device already published it, else the lesson for your goals, else (no goals chosen) the general rotation. */
 export function planFor(skills: Skill[], state: ArborState, day: string, gym?: GymDay): { plan: DayPlan; frozen: boolean } {
   const saved = state.plans[day]
-  return saved ? { plan: { morning: saved.morning, gym: saved.gym }, frozen: true } : { plan: planDay(skills, state, day, gym), frozen: false }
+  return saved ? { plan: { morning: saved.morning, gym: saved.gym }, frozen: true } : { plan: goalPlan(skills, state, day, gym) ?? planDay(skills, state, day, gym), frozen: false }
 }
 
 /** One line telling you what to aim for. */
