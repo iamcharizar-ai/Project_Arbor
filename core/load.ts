@@ -14,7 +14,7 @@ export interface Load { worked: Map<Category, { day: string; strong: boolean }>;
 /** `s` without today's own practice, `full` with everything: today's lesson does not change while it is being done, a workout in Strong today does change it. */
 export function loadOn(by: Map<string, Skill>, s: ArborState, full: ArborState, day: string): Load {
   const worked: Load['worked'] = new Map(), strongToday = new Set<string>()
-  const note = (c: Category, d: string, strong: boolean) => { const w = worked.get(c); if (!w || d > w.day) worked.set(c, { day: d, strong }) }
+  const note = (c: Category, d: string, strong: boolean) => { const w = worked.get(c); if (!w || d > w.day || (d === w.day && strong)) worked.set(c, { day: d, strong }) }
   for (const [d, l] of Object.entries(s.practice)) for (const [id, x] of Object.entries(l)) if (x.done && by.has(id)) note(categoryOf(by.get(id)!), d, false)
   for (const g of Object.values(full.gym ?? {})) {
     if (g.gone || g.day > day) continue

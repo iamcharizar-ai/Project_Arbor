@@ -113,3 +113,26 @@ test('a test is asked for in the week of a checkpoint, once', () => {
   const day = '2027-02-26', g = goals(['lsit']), had = [ev('skill', '2027-02-10', { skillId: 'situp', done: true, value: 12, kind: 'cur' }), ev('skill', '2027-02-23', { skillId: 'situp', done: true, got: 10, q: 'clean' })]
   const kinds = (...l) => buildSkills(SKILLS, S(g, ...l), { day }).parts.map((p) => p.kind); assert.ok(kinds(...had).includes('check')); assert.ok(!kinds(...had, ev('skill', '2027-02-24', { skillId: 'situp', done: true, got: 12, test: true })).includes('check')); assert.ok(!buildSkills(SKILLS, S(g, ...had.slice(0, 1)), { day: '2027-02-15' }).parts.some((p) => p.kind === 'check'))
 })
+test('the week keeps room for both: from one to four flexibility days, skills on the others, whatever the gym does', () => {
+  for (const flexDays of [1, 2, 3, 4]) for (const busy of [false, true]) {
+    const split = ['Upper Chest + Side Delts', 'Lats + Rear Delts', 'Legs', 'Side Delts + Triceps', 'Mid-Back + Biceps', 'Arms + Delts Pump'], rows = [goals(['handstand', 'lsit'], ['pancake', 'bridge-wheel'], { flexDays })]; let flex = 0
+    for (let ago = 42; ago > 0; ago--) { const day = back(ago); const l = buildLesson(SKILLS, S(...rows), { day }); assert.ok(l, day); if (l.track === 'flex') flex++; rows.push(done(l.goal, ago)); if (busy && ago % 7) rows.push(gym(split[ago % 7 - 1], ago)) }
+    assert.ok(flex >= flexDays * 6 - 2 && flex <= 30, `${flexDays} a week${busy ? ', gym too' : ''}: ${flex} of 42`)
+  }
+})
+test('something else after a flexibility session is a skill, and with nothing else there is nothing more to stretch', () => {
+  for (const p of ['bridge-wheel', 'front-split', 'pancake']) { const s = S(goals(['handstand'], [p]), done(p, 0)); assert.equal(L(s).track ?? 'skills', 'skills', p); assert.equal(L(S(goals([], [p]), done(p, 0))), null) }
+})
+test('being there is not being stuck, and an estimate is never worse than today', () => {
+  const s = S(goals([], ['pancake']), cm('pancake-chest', 60, 0), cm('pancake-chest', 30, 1), cm('pancake-chest', 5, 0)); assert.doesNotMatch(L(s).why, /No change/); assert.match(routeOf(SKILLS, s, 'pancake', D).expected, /on the floor/)
+  const end = '2027-05-31', half = S(goals([], ['pancake']), ev('range', '2027-05-29', { m: 'pancake-chest', side: '', cm: 22.5 })); assert.match(routeOf(SKILLS, half, 'pancake', end).expected, /22\.5/)
+  for (const [id, v] of [['lsit', 23], ['wall-handstand', 70], ['handstand', 40]]) { const r = routeOf(SKILLS, S(goals([id === 'lsit' ? 'lsit' : 'handstand']), did(id, 2, { value: v, kind: 'cur' })), id === 'lsit' ? 'lsit' : 'handstand', D), n = (t) => Number(/(\d+) seconds/.exec(t)?.[1]), same = r.now?.split(':')[0]; for (const t of [r.expected, r.stretch, ...r.marks.map((m) => m.text)]) if (same && t.startsWith(same + ':')) assert.ok(n(t) >= n(r.now), `${r.now} then ${t}`) }
+})
+test('legs in Strong count although Arbor worked them too that day; a review date in another age is passed over', () => {
+  const s = S(goals([], ['pancake']), cm('pancake-chest', 9, 30), did('cossack-squat', 1), gym('Legs', 1)); assert.equal(L(s).light, true)
+  const a = foldTraining(emptyArbor(), [ev('aim', D, { app: 'arbor', from: '2027-01-01', by: '2072-05-31', pick: '[]' })]); assert.equal(a.aims?.arbor, undefined)
+})
+test('more time is more rounds, up to a point, and never on a tired day', () => {
+  const at = (minutes, ...l) => L(S(goals([], ['pancake']), cm('pancake-chest', 6, 31), cm('pike-reach', 6, 4), ...l), { minutes }), n = (l) => l.parts.reduce((k, x) => k + x.sets, 0)
+  const [a, b, c] = [10, 20, 45].map((m) => at(m)); assert.ok(n(a) < n(b) && n(b) <= n(c)); assert.ok(b.minutes >= 14 && b.minutes <= 20, String(b.minutes)); assert.ok(c.minutes <= 25 && c.parts.every((x) => x.sets <= 5)); assert.ok(at(45, gym('Legs', 1)).minutes <= a.minutes)
+})

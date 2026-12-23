@@ -17,6 +17,8 @@ const DAY = 86_400_000, isDay = (x: unknown): x is string => typeof x === 'strin
 export const plusDays = (day: string, n: number): string => new Date(Date.parse(day + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10)
 export const daysTo = (a: string, b: string): number => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / DAY)
 
+/** Three years from the start: a date beyond that is a slip of the finger, and working the way to it out would take minutes. Such a row is passed over. */
+const FAR = 1100
 const blank = (): Aim => ({ from: BEGAN, by: REVIEW, pick: [], at: '' })
 export const aimOf = (aims: Aims | undefined, app: AimApp): Aim => aims?.[app] ?? blank()
 /** Fold `aim` rows { app, from, by, pick: JSON string[] }: the latest for an app stands, in whatever order they come. Same object back when nothing changed. */
@@ -24,13 +26,15 @@ export function foldAims(aims: Aims, rows: readonly Row[]): Aims {
   let out = aims
   for (const r of rows) {
     const p = r.payload ?? {}, app = p.app as AimApp
-    if (r.type !== AIM_EVENT || !['arbor', 'strong', 'wind', 'woodshed'].includes(app) || !isDay(p.from) || !isDay(p.by) || (out[app] && out[app]!.at >= r.at)) continue
+    if (r.type !== AIM_EVENT || !['arbor', 'strong', 'wind', 'woodshed'].includes(app) || !isDay(p.from) || !isDay(p.by) || daysTo(p.from, p.by) > FAR || (out[app] && out[app]!.at >= r.at)) continue
     let pick: string[] = []
     try { const l = JSON.parse(String(p.pick ?? '[]')) as unknown; if (Array.isArray(l)) pick = l.filter((x): x is string => typeof x === 'string') } catch { /* the dates still stand */ }
     out = { ...out, [app]: { from: p.from, by: p.by, pick, at: r.at } }
   }
   return out
 }
+/** The review dates that can be picked: two weeks off at least, two years at most, and never so far from the start that a row would be passed over. */
+export function byRange(a: Pick<Aim, 'from'>, day: string): { min: string; max: string } { const min = plusDays(day, 14), far = plusDays(day, 730), end = plusDays(a.from, FAR); return { min, max: end < min ? min : end < far ? end : far } }
 export const aimRow = (app: AimApp, a: Pick<Aim, 'from' | 'by' | 'pick'>) => ({ app, from: a.from, by: a.by, pick: JSON.stringify(a.pick) })
 
 export interface Checkpoint { day: string; kind: 'baseline' | 'check' | 'retest'; name: string }

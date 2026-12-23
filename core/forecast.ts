@@ -42,22 +42,24 @@ const rest = (x: Step): number => {
   // part of the way there is part of the time gone, but the last fifth is always still to do
   return w * (1 - Math.min(0.8, t ? x.s.now / t[1] : x.s.rank / 2))
 }
+/** What to aim a step at: its second standard, or the third once the second is behind you. Never less than what is there. */
+const mark = (x: Step): number => { const t = x.skill.t!; return Math.max(x.s.now, x.s.now >= t[1] ? t[2] : t[1]) }
 /** How far down the line `weeks` weeks reach. A step that is only half paid for is shown at its first standard. */
 function reach(c: Course, weeks: number, quick: number): Stop | null {
   let left = weeks, at: Stop | null = null
   for (const step of c.steps.filter((x) => !x.cleared)) {
     const need = rest(step) * quick, t = step.skill.t
-    if (left >= need) { at = { step, value: t ? t[1] : 2, whole: true }; left -= need; continue }
-    if (left >= need * 0.5 && step.s.rank < 1) at = { step, value: t ? t[0] : 1, whole: false }
+    if (left >= need) { at = { step, value: t ? mark(step) : 2, whole: true }; left -= need; continue }
+    if (left >= need * 0.5 && step.s.rank < 1) at = { step, value: t ? Math.max(step.s.now, t[0]) : 1, whole: false }
     // not even that far: more of what is being worked on, if there is something to count
-    else if (!at && t && step.s.now > 0) at = { step, value: Math.max(step.s.now + 1, Math.round(step.s.now + (t[1] - step.s.now) * (left / need))), whole: false }
+    else if (!at && t && step.s.now > 0) at = { step, value: Math.max(step.s.now + 1, Math.round(step.s.now + (mark(step) - step.s.now) * (left / need))), whole: false }
     break
   }
   return at
 }
 const unitText = (k: Skill, v: number): string => (k.unit ? `${v} ${k.unit === 'sec' ? 'seconds' : k.unit}` : k.tiers ? (v >= 3 ? k.tiers.m : v === 2 ? k.tiers.p : k.tiers.u) : '')
 const say = (p: Stop | null, first: Step | undefined): string => {
-  const x = p ?? (first ? { step: first, value: first.skill.t?.[0] ?? 1, whole: false } : null)
+  const x = p ?? (first ? { step: first, value: first.skill.t ? Math.max(first.s.now, first.skill.t[0]) : 1, whole: false } : null)
   return x ? `${x.step.skill.name}: ${unitText(x.step.skill, x.value)}` : 'All of it, kept'
 }
 /** How much of a week's skill practice one goal gets. */
@@ -89,7 +91,7 @@ function rate(s: Training, m: Measure, side: Side, day: string, often: number): 
   const own = Math.max(0, ((m.better === 'down' ? a.cm - b!.cm : b!.cm - a.cm) / daysBetween(a.day, b!.day)) * 7)
   return [(usual[0] + own) / 2, Math.max((usual[1] + own * 1.3) / 2, (usual[0] + own) / 2)]
 }
-const ahead = (m: Measure, cm: number, by: number): number => { const v = Math.round(m.better === 'down' ? cm - by : cm + by); return m.goal === null ? v : m.better === 'down' ? Math.max(m.goal, v) : Math.min(m.goal, v) }
+const ahead = (m: Measure, cm: number, by: number): number => { const v = Math.round(m.better === 'down' ? cm - by : cm + by); return m.better === 'down' ? Math.min(cm, Math.max(m.goal ?? v, v)) : Math.max(cm, Math.min(m.goal ?? v, v)) }
 function rangeRoute(s: Training, p: Path, day: string, aim: Aim): Route {
   const m = MEASURE_BY_ID.get(p.measures[0])!, often = Math.min(1.2, Math.max(0.4, pace(flexDays(s, p.id), day, flexOf(s).days / Math.max(1, flexOf(s).ids.length)) / FLEX_USUAL)), w = weeksLeft(aim, day)
   const tell = (of: (x: Side) => number | undefined): string | null => { const l = sidesOf(m).map((x) => [x, of(x)] as const).filter((x): x is readonly [Side, number] => x[1] !== undefined); return !l.length ? null : m.sides ? `${m.name}: ${l.map(([x, v]) => `${x === 'L' ? 'left' : 'right'} ${v}`).join(', ')} cm` : m.says(l[0][1]) }

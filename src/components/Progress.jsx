@@ -3,7 +3,7 @@ import { coachState, dropRange, setAim, useTree } from '../lib/store.js'
 import { SKILLS } from '../../core/skills.ts'
 import { MEASURE_BY_ID, PATH_BY_ID, flexOf, readings, sidesOf, skillGoals } from '../../core/flex.ts'
 import { routeOf } from '../../core/forecast.ts'
-import { aimOf, dayName, plusDays, weeksText } from '../../core/horizon.ts'
+import { aimOf, byRange, dayName, weeksText } from '../../core/horizon.ts'
 import { SkillIcon } from './Pixel.jsx'
 import { standardOf, useDay } from './Today.jsx'
 
@@ -28,7 +28,7 @@ function Way({ r, s, day, open, flip }) {
   </article>
 }
 export default function Progress({ back }) {
-  const tree = useTree(), s = coachState(tree), day = useDay(), aim = aimOf(s.aims, 'arbor')
+  const tree = useTree(), s = coachState(tree), day = useDay(), aim = aimOf(s.aims, 'arbor'), range = byRange(aim, day)
   const skills = useMemo(() => skillGoals(s).map((id) => routeOf(SKILLS, s, id, day, standardOf)).filter(Boolean), [s, day]), flex = useMemo(() => flexOf(s).ids.map((id) => routeOf(SKILLS, s, id, day)).filter(Boolean), [s, day])
   const [open, setOpen] = useState(() => skills[0]?.id ?? flex[0]?.id), [ask, setAsk] = useState(false), ways = (l) => l.map((r) => <Way key={r.id} r={r} s={s} day={day} open={open === r.id} flip={() => setOpen(open === r.id ? null : r.id)} />)
   return <div className="page"><div className="page-in">
@@ -37,7 +37,7 @@ export default function Progress({ back }) {
     {skills.length > 0 && <section className="block"><header><h2>Skills</h2></header>{ways(skills)}</section>}
     {flex.length > 0 && <section className="block"><header><h2>Flexibility</h2></header>{ways(flex)}</section>}
     <section className="block aim"><header><h2>The date</h2></header>
-      <label><span>Look back on</span><input type="date" value={aim.by} min={plusDays(day, 14)} onChange={(e) => { if (e.target.value >= plusDays(day, 14)) setAim({ ...aim, by: e.target.value }) }} /></label>
+      <label><span>Look back on</span><input type="date" key={aim.by} defaultValue={aim.by} {...range} onChange={(e) => { const v = e.target.value; if (v >= range.min && v <= range.max) setAim({ ...aim, by: v }) }} onBlur={(e) => { e.target.value = aim.by }} /></label>
       <p className="hint">A day to look back on, not a deadline. Behind only ever means a later milestone.</p>
       {ask ? <div className="sure"><p>Count the baseline from today? Everything on record stays.</p><button className="go" onClick={() => { setAim({ ...aim, from: day }); setAsk(false) }}>From today</button><button className="quiet" onClick={() => setAsk(false)}>Leave it</button></div> : <button className="quiet" onClick={() => setAsk(true)}>Start a new baseline</button>}</section>
   </div></div>

@@ -81,12 +81,9 @@ function Stretch({ part, i, log }) {
   const s = skillById(part.skill), sets = log.sets ?? [], hold = useClock(), rest = useClock(), [side, setSide] = useState(0), timed = part.unit === 'sec'
   const left = Math.ceil(part.target - hold.sec), pause = Math.ceil(part.rest - rest.sec), full = part.sets, more = sets.length < full
   const add = () => { logPart(i, { sets: [...sets, part.target] }); setSide(0); if (sets.length + 1 < full) rest.start() }
-  useEffect(() => {
-    if (!hold.on || left > 0) return
-    navigator.vibrate?.(200); hold.stop()
-    // the other side follows by itself, after a breath to change over
-    if (part.sides && side === 0) { setSide(1); rest.start() } else add()
-  }, [left, hold.on])
+  // the other side follows by itself, after a breath to change over
+  const end = () => { hold.stop(); if (part.sides && side === 0) { setSide(1); rest.start() } else add() }
+  useEffect(() => { if (hold.on && left <= 0) { navigator.vibrate?.(200); end() } }, [left, hold.on])
   useEffect(() => { if (rest.on && pause <= 0) { rest.stop(); navigator.vibrate?.(80) } }, [pause, rest.on])
   const name = part.sides ? (side ? 'Right side' : 'Left side') : 'Hold'
   return <>
@@ -97,7 +94,7 @@ function Stretch({ part, i, log }) {
     <p className="effort">{part.role === 'strong' ? 'Slow and even. Stop two short of the last one you could do.' : EFFORT}</p>
     <section className="log">
       <header><b>{setsText(part)}</b><span className="done-sets">{sets.map((v, k) => <button key={k} aria-label={`Take back round ${k + 1}`} title="Tap to take back" onClick={() => logPart(i, { sets: sets.filter((_, q) => q !== k) })}>✓</button>)}{Array.from({ length: Math.max(0, full - sets.length) }, (_, k) => <i key={k} />)}</span></header>
-      {hold.on ? <div className="rest hold" role="timer"><b>{Math.max(0, left)}</b><span>{name}</span><button onClick={() => { hold.stop(); add() }}>Done</button></div>
+      {hold.on ? <div className="rest hold" role="timer"><b>{Math.max(0, left)}</b><span>{name}</span><button onClick={end}>Done</button></div>
         : rest.on ? <div className="rest" role="timer"><b>{pause}</b><span>{side ? 'Change sides' : 'Rest'}</span><button onClick={rest.stop}>Go</button></div>
           : <div className="set-row">{timed && <button className="time" onClick={hold.start}>{part.sides ? `${name}, ${part.target} s` : `Start ${part.target} s`}</button>}<button className="add" onClick={add}>{more ? (timed ? 'Did it' : `Did ${part.target}${part.sides ? ' a side' : ''}`) : 'One more'}</button></div>}
     </section>

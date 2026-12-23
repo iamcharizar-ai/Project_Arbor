@@ -26,3 +26,16 @@ await withApps(['arbor'], { today: T, seed: learner(T, { goals: ['handstand', 'l
   const b = await device({ size: { width: 320, height: 568 }, motion: 'reduce' }); await b.page.goto(url.arbor); await b.page.getByRole('heading', { name: 'Practice done' }).waitFor(); await b.page.locator('.goal-row', { hasText: 'Pancake' }).click(); assert.ok(await b.page.evaluate(() => document.querySelector('.page').scrollWidth <= innerWidth)); step('a small second phone has all of it')
   assert.deepEqual([...a.errors, ...b.errors], [])
 })
+// ── the same day in Life OS: named for what it is, one tap from the lesson, ticked by it ──
+{
+  let k = 0; const at = (d) => `${d}T05:30:${String(k++ % 60).padStart(2, '0')}.000Z`, row = (type, day, payload) => ({ type, day, at: at(day), payload })
+  const seed = [row('config', '2026-10-01', { habits: JSON.stringify([{ id: 'arbor-morning', name: 'Arbor', emoji: '🤸', tier: 'pillar', spans: [{ from: '2026-10-01', to: null }] }]), deleted: '["woodshed-guitar","gym"]' }), row('sunday', '2026-10-01', { tasks: '[]' }), row('day_start', T, {}),
+    row('arbor_goals', '2027-01-05', { ids: '["handstand"]', flex: '["pancake"]', flexDays: 2, minutes: 20, place: 'home' }), row('range', '2027-02-08', { m: 'pancake-chest', side: '', cm: 31 }), row('range', '2027-02-08', { m: 'pike-reach', side: '', cm: 4 }), row('lesson', '2027-02-08', { id: 'f0', goal: 'pancake', focus: 'pancake', minutes: 18, skills: '["pancake"]' })]
+  const open = async (more, name, text) => { let seen; await withApps(['lifeos'], { today: T, seed: [...seed, ...more] }, async ({ device, url }) => {
+    const l = await device({ clock: `${T}T19:00:00` }); await l.page.goto(url.lifeos); if (more.length) await l.page.getByRole('button', { name: /done today · show/ }).click({ timeout: 25000 }).catch(() => {})
+    const tile = l.page.locator('.arbor-lesson', { hasText: text }); await tile.waitFor({ timeout: 25000 }); if (SHOT) { await l.page.waitForTimeout(400); await l.page.screenshot({ path: `${SHOT}/life-${name}.png` }) }
+    seen = { href: await tile.getAttribute('href'), said: await tile.innerText() }
+  }); return seen }
+  const now = await open([], 'flex', 'Pancake and pike'); assert.match(now.said, /Flexibility/); assert.match(now.said, /31 cm/); assert.match(now.href, /open=lesson/); step('Life OS names the flexibility day, by the tape, one tap from the lesson')
+  const then = await open([row('lesson', T, { id: 'f1', goal: 'pancake', focus: 'pancake', minutes: 18, skills: '["pancake"]' })], 'flex-done', 'Practice done'); assert.match(then.said, /Measure again in/); step('and it is done there when the lesson is done in Arbor')
+}

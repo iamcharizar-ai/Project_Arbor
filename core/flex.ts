@@ -170,14 +170,21 @@ export const measureDue = (s: Training, path: Path, day: string): Measure[] =>
 /** Six weeks and three readings with nothing between them but the width of the tape. */
 export function flat(s: Training, path: Path, day: string): boolean {
   const m = MEASURE_BY_ID.get(path.measures[0])!
+  // the whole way there is not stuck
+  if (m.goal !== null && sidesOf(m).every((x) => { const r = newest(s, m.id, x, day); return r && (m.better === 'down' ? r.cm - m.goal! : m.goal! - r.cm) <= m.noise })) return false
   return sidesOf(m).every((x) => { const l = readings(s, m.id, x, day).slice(-3), a = l[0], b = l.at(-1); return l.length === 3 && daysBetween(a.day, b!.day) >= 42 && Math.abs(a.cm - b!.cm) < m.noise })
 }
 
 /** Days between two sessions of it, for so many a week. */
-const gapFor = (days: number): number => Math.max(1, Math.floor(7 / days))
+const gapFor = (days: number): number => Math.max(2, Math.floor(7 / days))
+/** Is today one of its days. Once today's is done it is not. */
 export function flexDue(s: Training, day: string): boolean {
-  const last = flexDays(s).filter((d) => d < day).at(-1)
-  return flexOf(s).ids.length > 0 && (!last || daysBetween(last, day) >= gapFor(flexOf(s).days))
+  const { ids, days } = flexOf(s), done = flexDays(s).filter((d) => d <= day), last = done.at(-1)
+  if (!ids.length || last === day) return false
+  if (!last || daysBetween(last, day) >= gapFor(days)) return true
+  // four a week do not fit with a day between each: two in a row, once a week
+  const week = done.filter((d) => daysBetween(d, day) < 7)
+  return days > 3 && week.length < days && !week.some((d, i) => i > 0 && daysBetween(week[i - 1], d) === 1)
 }
 
 const secondsOf = (d: Drill, sets: number): number => sets * ((d.sec ?? (d.reps ?? 0) * 8) * (d.sides ? 2 : 1) + 20)
@@ -197,7 +204,7 @@ export function buildFlex(skills: readonly Skill[], full: Training, ask: LessonA
   }
   const paths = ids.map((id) => PATH_BY_ID.get(id)).filter((p): p is Path => Boolean(p)).map((p, order) => ({ p, order, last: flexDays(full, p.id).filter((d) => d < day).at(-1) ?? '', tired: tired(p) }))
   // the one left longest, unless it is tired and another is not
-  const open = paths.filter((x) => !not.has(x.p.id)).sort((a, b) => Number(Boolean(a.tired)) - Number(Boolean(b.tired)) || (a.last < b.last ? -1 : a.last > b.last ? 1 : a.order - b.order)), main = open[0]
+  const open = paths.filter((x) => !not.has(x.p.id) && (ask.goal || !flexDays(full, x.p.id).includes(day))).sort((a, b) => Number(Boolean(a.tired)) - Number(Boolean(b.tired)) || (a.last < b.last ? -1 : a.last > b.last ? 1 : a.order - b.order)), main = open[0]
   if (!main) return null
   const { p } = main, lv = levelOf(s, p, day), goal = by.get(p.id)!
   const hard = standing(goal, full, day).days.filter((d) => d.day < day && d.q).slice(-2), rough = hard.length === 2 && hard.every((d) => d.q === 'miss')
@@ -227,10 +234,18 @@ export function buildFlex(skills: readonly Skill[], full: Training, ask: LessonA
   // on the floor by the tape: now it is worth asking for the real thing, held
   const m0 = MEASURE_BY_ID.get(p.measures[0])!, there = m0.goal !== null && lv === 3 && sidesOf(m0).every((x) => { const r = newest(s, m0.id, x, day); return r && r.cm <= m0.goal! + m0.noise })
   if (there && !gentle && left >= 2 && goal.unit && goal.t) { const st = standing(goal, s, day), sec = st.next ?? goal.t[2]; parts.push({ kind: 'check', skill: goal.id, minutes: 2, sets: 1, target: sec, rest: 0, why: `The tape says you are there. The next mark is ${sec} seconds.` }) }
+  // the time that is left buys more rounds, amount being what adds range: two more of a stretch, one more of the strong work, and then it is enough. Four minutes in one position is the most of it
+  const top = new Map(parts.map((x) => [x, x.sets + (x.role === 'strong' ? 1 : 2)]))
+  if (!gentle) for (let round = 0; round < 2; round++) for (const x of parts.filter((q) => q.kind === 'stretch').sort((a, b) => ROUNDS[a.role!] - ROUNDS[b.role!])) {
+    if (x.sets >= top.get(x)! || (x.unit === 'sec' && (x.sets + 1) * x.target! > 240)) continue
+    const more = Math.max(1, Math.round((x.sets + 1) * ((x.unit === 'reps' ? x.target! * 8 : x.target!) * (x.sides ?? 1) + 20) / 60)) - x.minutes
+    if (more <= left) { x.sets++; x.minutes += more; left -= more }
+  }
   const lines = [because, gentle ? `${gentle}, so nothing heavy and shorter holds.` : still ? 'No change in six weeks, so more strong work and less hanging about.' : because ? '' : due.length ? 'Measure first, then the work.' : WHY[p.id]]
   return { track: 'flex', goal: p.id, stage: LEVEL_NAME[lv], focus: p.id, why: lines.filter(Boolean).join(' '), minutes: parts.reduce((n, x) => n + x.minutes, 0), place, parts, skipped, ...(gentle ? { light: true } : {}) }
 }
-const rank = (d: Drill): number => ({ shape: 0, strong: 1, open: 2 })[d.role]
+const ROUNDS: Record<Role, number> = { shape: 0, strong: 1, open: 2 }
+const rank = (d: Drill): number => ROUNDS[d.role]
 export const ROLE_NAME: Record<Role, string> = { open: 'Ease', strong: 'Strong', shape: 'Hold' }
 const ROLE_WHY: Record<Role, string> = { open: 'Makes room.', strong: 'So the range is yours, not borrowed.', shape: 'The position itself, with as much help as it needs.' }
 const WHY: Record<string, string> = {

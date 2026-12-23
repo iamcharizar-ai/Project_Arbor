@@ -60,6 +60,8 @@ export default function Today({ openLesson, openGoals, openProgress, select, bro
   const [pick, setPick] = useState({}), [track, setTrack] = useState(null)
   const minutes = pick.minutes ?? goals?.minutes ?? 20, place = pick.place ?? goals?.place ?? 'home'
   const [again, setAgain] = useState(false)
+  // a track picked by hand is for that day only
+  useEffect(() => { setTrack(null); setAgain(false) }, [day])
   const done = lessonOn(s, day)
   const doneSkills = useMemo(() => Object.entries(s.practice[day] ?? {}).filter(([, x]) => x.done).map(([id]) => id), [s, day])
   const lesson = useMemo(() => (chosen ? buildLesson(SKILLS, s, { day, minutes, place, ...(track ? { track } : {}), ...(done ? { not: doneSkills } : {}) }) : null), [s, day, minutes, place, track, chosen, done, doneSkills])
