@@ -1,0 +1,10 @@
+// Life OS's Woodshed card on made-up practice: a lantern for each thing in the session, lit once it is played.   node --experimental-strip-types tools/shed-tile.mjs
+import assert from 'node:assert/strict'
+import { withApps } from './apps.mjs'
+const T = '2026-12-22', ids = ['s01-tune-up', 's01-pick-grip', 's01-gate'], log = (id, day, h) => ({ type: 'guitar', day, at: `${day}T${h}:00:00.000Z`, payload: { itemId: id, done: true, feel: 2, bpm: 60 } })
+await Promise.resolve(); const n = Number(process.argv[2] ?? 1), small = process.argv[3] === 'small'
+await withApps(['lifeos'], { today: T, seed: [{ type: 'guitar_plan', day: T, at: `${T}T02:00:00.000Z`, payload: { items: JSON.stringify(ids) } }, log('s01-gate', '2026-12-21', '15'), ...ids.slice(0, n).map((id, i) => log(id, T, `0${3 + i}`))] }, async ({ device, url }) => {
+  const a = await device({ clock: `${T}T12:00:00`, motion: 'reduce', ...(small ? { size: { width: 320, height: 568 } } : {}) }), p = a.page, t = p.locator('.tile-woodshed').first(); await p.goto(url.lifeos); if (n === 3) await p.getByRole('button', { name: /done today · show/ }).click({ timeout: 25000 }); await t.waitFor({ timeout: 25000 })
+  const row = t.locator('.shed-row'); assert.match(await row.getAttribute('aria-label'), new RegExp(`${n} of 3 played`)); assert.equal(await t.locator('.shed-lans img').count(), 3); assert.equal(await t.locator('.shed-lans .is-dim').count(), 3 - n); assert.match(await row.getAttribute('href') ?? '#resume', /#resume$/)
+  const [h1, h2] = await t.locator('.shed-lans img').evaluateAll((x) => [x[0].getBoundingClientRect().top, x[2].getBoundingClientRect().top]); assert.equal(h1, h2, 'the lanterns hang in a row'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await t.scrollIntoViewIfNeeded(); await p.waitForTimeout(500); if (process.env.SHOT) await t.screenshot({ path: `${process.env.SHOT}/tile-${n}${small ? 's' : ''}.png` }); assert.deepEqual(a.errors, []); console.log('ok', n, 'of 3 lit', small ? 'on a small phone' : '')
+})
