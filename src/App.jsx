@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import Today from './components/Today.jsx'
 import Goals from './components/Goals.jsx'
+import Progress from './components/Progress.jsx'
 import Lesson from './components/Lesson.jsx'
 import Tree from './components/Tree.jsx'
 import Panel from './components/Panel.jsx'
@@ -124,7 +125,7 @@ export default function App() {
 
       <main className="view-container">
         {view === 'tree' && <button type="button" className="find" aria-label="Find a skill" title="Find a skill" onClick={() => { setSearchOpen(true); setLogOpen(false); setWorkoutOpen(false) }}><Px name="search" u={2} /></button>}
-        {view === 'today' ? waiting ? <p className="page wait" role="status">Getting your lesson ready</p> : <Today openLesson={() => setLesson(true)} openGoals={() => setView('goals')} select={setSelected} browse={() => setView('tree')} workout={() => setWorkoutOpen(true)} activeWorkout={liveWorkout} /> : view === 'goals' ? <Goals select={setSelected} back={() => setView('today')} /> : <Tree
+        {view === 'today' ? waiting ? <p className="page wait" role="status">Getting your lesson ready</p> : <Today openLesson={() => setLesson(true)} openGoals={() => setView('goals')} openProgress={() => setView('progress')} select={setSelected} browse={() => setView('tree')} workout={() => setWorkoutOpen(true)} activeWorkout={liveWorkout} /> : view === 'goals' ? <Goals select={setSelected} back={() => setView('today')} openProgress={() => setView('progress')} /> : view === 'progress' ? <Progress back={() => setView('today')} /> : <Tree
           onSelect={setSelected}
           selectedId={selected?.id}
           focus={focus}

@@ -5,9 +5,14 @@ import { GOAL_BY_ID, GOAL_LIST, fits, placeOf, stepsOf, type Goal, type Stage } 
 import { daysBetween, effective, recordsOf, standing, type Standing } from './mastery.ts'
 import { categoryOf, type Category } from './meta.ts'
 import type { ArborState, DayPlan, Place, Skill } from './model.ts'
-import { GYM_WEEK, gymDayFor, nextGymDay, type GymDay } from './schedule.ts'
+import type { GymDay } from './schedule.ts'
+import { gymFor, loadOn } from './load.ts'
+import { aimOf, nextCheck } from './horizon.ts'
+import { MEASURE_BY_ID, PATH_BY_ID, buildFlex, flexDays, flexDue, flexNext, flexOf, hasGoals, isFlex, readings, sidesOf, skillGoals, type Role, type Training } from './flex.ts'
+export { gymFor } from './load.ts'
 
-export type PartKind = 'prep' | 'learn' | 'practice' | 'support' | 'keep' | 'check'
+/** `stretch`: a dose of a flexibility drill, never a record. `measure`: a reading with a tape. */
+export type PartKind = 'prep' | 'learn' | 'practice' | 'support' | 'keep' | 'check' | 'stretch' | 'measure'
 export interface Part {
   kind: PartKind
   /** what is practised; a warm-up has none */
@@ -20,10 +25,20 @@ export interface Part {
   target: number | null
   rest: number
   why: string
+  /** of a flexibility drill: what it is for, how far along the path it belongs, both sides or not, and how it is done there */
+  role?: Role
+  level?: 1 | 2 | 3
+  unit?: 'sec' | 'reps'
+  sides?: 2
+  how?: string
+  easier?: string
+  measure?: string
 }
 export type Prep = 'wrists' | 'shoulders' | 'hips' | 'trunk'
 export interface Skipped { skill: string; why: string }
+export type Track = 'skills' | 'flex'
 export interface Lesson {
+  track?: Track
   goal: string
   stage: string
   focus: string
@@ -41,7 +56,7 @@ export interface Lesson {
   /** the harder step this one stands in for, after two hard sessions on it */
   easier?: string
 }
-export interface LessonAsk { day: string; minutes?: number; place?: Place; gym?: GymDay; /** skills already done today: the lesson is about something else */ not?: readonly string[]; goal?: string }
+export interface LessonAsk { day: string; minutes?: number; place?: Place; gym?: GymDay; /** skills already done today: the lesson is about something else */ not?: readonly string[]; goal?: string; /** one track by itself; without it the week decides */ track?: Track }
 
 export const TIMES = [10, 20, 30, 45] as const
 /** Two weeks away: start lighter. */
@@ -122,10 +137,44 @@ const worthTesting = (skill: Skill, st: Standing, day: string): boolean => {
   return (st.next !== null && st.now >= st.next * 0.85 && (!tested || daysBetween(tested.day, day) >= 3)) || !tested || daysBetween(tested.day, day) >= 14
 }
 
-export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): Lesson | null {
+/** What to practise while a goal waits, on the floor and without tiring what the gym needs: the range and the joints that goal asks for. Never a random stretch. */
+export const RELATED: Record<string, [skill: string, why: string][]> = {
+  handstand: [['shoulder-flexion', 'Open shoulders are what make the line straight.'], ['joint-prep-wrists', 'Wrists that can take your weight.'], ['thoracic-extension', 'An upper back that moves, so the lower one does not have to.']],
+  lsit: [['hamstring-loaded-pike', 'Longer hamstrings let the legs come up straight.'], ['joint-prep-wrists', 'Your hands carry all of you in this one.']],
+  'pistol-squat': [['ankle-dorsiflexion', 'The heel stays down only as far as the ankle bends.'], ['hip-rotation', 'Room at the bottom.']],
+  'muscle-up': [['shoulder-flexion', 'A long hang is where the pull starts.'], ['thoracic-extension', 'The chest has to come over the bar.']],
+  'full-fl': [['thoracic-extension', 'It lets the shoulder blades sit back.'], ['hamstring-loaded-pike', 'Straight legs stay up more easily when they are long.']],
+  'full-planche': [['joint-prep-wrists', 'The lean is on your wrists.'], ['thoracic-extension', 'Looser before it is asked to round.']],
+  'elbow-lever': [['joint-prep-wrists', 'Your wrists hold the whole lever.']],
+  'full-bl': [['thoracic-extension', 'Shoulders behind you need an upper back that moves.'], ['shoulder-flexion', 'Both ends of the shoulder, not one.']],
+  'one-arm-pushup': [['joint-prep-wrists', 'One wrist, twice the load.'], ['thoracic-extension', 'So the shoulder blade can sit flat.']],
+}
+
+/**
+ * Today's lesson. With both tracks chosen, flexibility has its own days in the week and keeps them; on the others it is the skills, and when those
+ * are all resting the time goes to flexibility early instead of to something unrelated. It always says why.
+ */
+export function buildLesson(skills: Skill[], full: Training, ask: LessonAsk): Lesson | null {
+  const gym = ask.gym ?? gymFor(full, ask.day)
+  if (ask.goal) return isFlex(ask.goal) ? buildFlex(skills, full, ask, gym) : buildSkills(skills, full, ask)
+  const own = skillGoals(full).length > 0, flex = flexOf(full), both = own && flex.ids.length > 0
+  if (ask.track === 'flex' || !own) return flex.ids.length ? buildFlex(skills, full, ask, gym) : null
+  if (ask.track === 'skills' || !both) return buildSkills(skills, full, ask)
+  const skill = buildSkills(skills, full, ask)
+  if (flexDue(full, ask.day)) { const f = buildFlex(skills, full, ask, gym, `One of your ${flex.days === 1 ? 'weekly flexibility day' : `${flex.days} flexibility days a week`}.`.replace('One of your weekly', 'Your weekly'), skill?.skipped)
+    // around leg day it may wait for one better day, and no longer; the very first one waits for a day fit to measure on
+    if (f && !(f.light && skill && !skill.light && (!flexDays(full).length || !flexDue(full, dayBefore(ask.day))))) return f }
+  if (skill && !skill.light) return skill
+  const first = skill?.skipped[0], f = buildFlex(skills, full, ask, gym, first ? `${SKILL_NAME(skills, first.skill)} waits: ${first.why.charAt(0).toLowerCase()}${first.why.slice(1)} So flexibility comes early.` : 'Your skills are resting, so flexibility comes early.', skill?.skipped)
+  return f && !f.light ? f : skill ?? f
+}
+const dayBefore = (day: string): string => new Date(Date.parse(day + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10)
+const SKILL_NAME = (skills: Skill[], id: string): string => index(skills).get(id)?.name ?? id
+
+export function buildSkills(skills: Skill[], full: Training, ask: LessonAsk): Lesson | null {
   const { day } = ask
   const place = ask.place ?? full.goals?.place ?? 'home', want = ask.minutes ?? full.goals?.minutes ?? 20
-  const ids = (ask.goal ? [ask.goal] : full.goals?.ids ?? []).filter((id) => GOAL_BY_ID.has(id))
+  const ids = (ask.goal ? [ask.goal] : skillGoals(full)).filter((id) => GOAL_BY_ID.has(id))
   if (!ids.length) return null
   // today's own practice does not change today's lesson while it is being done; a workout in Strong today does
   const s: ArborState = {
@@ -141,16 +190,7 @@ export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): 
   const minutes = away >= LONG_AWAY && !ask.minutes ? Math.min(want, 20) : want
 
   // when each kind of work was last done, in either app
-  const worked = new Map<Category, { day: string; strong: boolean }>()
-  const note = (c: Category, d: string, strong: boolean) => { const w = worked.get(c); if (!w || d > w.day) worked.set(c, { day: d, strong }) }
-  for (const [d, l] of Object.entries(s.practice)) for (const [id, x] of Object.entries(l)) if (x.done && by.has(id)) note(categoryOf(by.get(id)!), d, false)
-  const strongToday = new Set<string>()
-  for (const g of Object.values(full.gym ?? {})) {
-    if (g.gone || g.day > day) continue
-    for (const id of Object.keys(g.skills)) { if (by.has(id)) note(categoryOf(by.get(id)!), g.day, true); if (g.day === day) strongToday.add(id) }
-    for (const c of gymAvoid(g.name)) note(c, g.day, true)
-  }
-  const trainedToday = [...worked.values()].some((w) => w.strong && w.day === day)
+  const { worked, strongToday, trainedToday } = loadOn(by, s, full, day)
 
   const skipped: Skipped[] = []
   interface Cand { step: Step; course: Course; order: number; goalLast: string; easier?: string }
@@ -196,13 +236,15 @@ export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): 
   // after a break, start from something you had: it says where you are, and it is a kinder first set
   if (stale[0] && (back || !main)) { if (back && main && main.step.s.bestRank < 1) { main = stale[0]; review = true } else if (!main) { main = stale[0]; review = true } }
   // nothing on your goals is due: something gentle, so that a rest day is still a day you can finish
-  let light = false
+  let light = false, aside = ''
   if (!main && !ask.goal) {
-    const easy = GOAL_LIST.filter((g) => !ids.includes(g.id)).map((g) => courseOf(skills, s, g.id, day)).filter((x): x is Course => Boolean(x))
-      .flatMap((course) => course.next.map((step): Cand => ({ step, course, order: 0, goalLast: '' })))
-      .filter((x) => ['mobility', 'balance', 'core'].includes(categoryOf(x.step.skill)) && fits(x.step.skill, place) && !not.has(x.step.skill.id) && !strongToday.has(x.step.skill.id) && !gym.avoid.includes(categoryOf(x.step.skill)))
-      .sort((x, y) => ((x.step.s.last ?? '') < (y.step.s.last ?? '') ? -1 : (x.step.s.last ?? '') > (y.step.s.last ?? '') ? 1 : 0) || (categoryOf(x.step.skill) === 'mobility' ? 0 : 1) - (categoryOf(y.step.skill) === 'mobility' ? 0 : 1))
-    if (easy[0]) { main = easy[0]; light = true }
+    // what the waiting goals need and the gym does not mind; the one left longest first, then in the order the goals were chosen
+    const near = courses.flatMap((course, order) => (RELATED[course.goal.id] ?? []).flatMap(([id, why]) => {
+      const skill = by.get(id), c = skill && categoryOf(skill)
+      if (!skill || !c || !fits(skill, place) || not.has(id) || strongToday.has(id) || (place !== 'gym' && !trainedToday && gym.avoid.includes(c))) return []
+      return [{ why, c: { step: { skill, stage: course.stage.name, s: standing(skill, s, day), cleared: false, ready: true, needs: [] }, course, order, goalLast: '' } as Cand }]
+    })).sort((x, y) => ((x.c.step.s.last ?? '') < (y.c.step.s.last ?? '') ? -1 : (x.c.step.s.last ?? '') > (y.c.step.s.last ?? '') ? 1 : 0) || x.c.order - y.c.order)
+    if (near[0]) { main = near[0].c; light = true; const w = skipped[0]; aside = `${w ? `${SKILL_NAME(skills, w.skill)} waits. ${w.why} ` : ''}For your ${main.course.goal.name.toLowerCase()} meanwhile: ${near[0].why.charAt(0).toLowerCase()}${near[0].why.slice(1)}` }
   }
   if (!main) return null
   const k = main.step.skill, st = main.step.s, c = categoryOf(k)
@@ -211,7 +253,9 @@ export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): 
   let left = total
   const prep = minutes <= 10 ? 2 : minutes <= 20 ? 3 : 5
   parts.push({ kind: 'prep', prep: prepFor(c), minutes: prep, sets: 1, target: null, rest: 0, why: 'Get the joints ready.' }); left -= prep
-  const test = worthTesting(k, st, day) || review
+  // near a checkpoint it is worth knowing, unless it was tested just before
+  const check = nextCheck(aimOf(full.aims, 'arbor'), day), tested = st.days.filter((d) => d.test).at(-1)?.day
+  const test = worthTesting(k, st, day) || review || Boolean(k.unit && st.days.length && !stuckOn(st) && check && daysBetween(day, check.day) <= 7 && (!tested || daysBetween(tested, day) >= 10))
   const testMin = test && k.unit ? 2 : 0
   const others = light ? [] : open.filter((x) => x !== main && x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c)
   const keep = !review && !light ? stale.find((x) => x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c) : undefined
@@ -231,13 +275,13 @@ export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): 
   const focusPart = parts.find((p) => p.skill === k.id && p.kind !== 'check')!
   if (left > 0) { const more = Math.min(left, (light ? 10 : 14) - focusPart.minutes); if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why)) }
   return {
-    goal: main.course.goal.id, stage: main.step.stage, focus: k.id, why: focusPart.why, minutes: parts.reduce((n, p) => n + p.minutes, 0), place, parts, skipped,
+    track: 'skills', goal: main.course.goal.id, stage: main.step.stage, focus: k.id, why: focusPart.why, minutes: parts.reduce((n, p) => n + p.minutes, 0), place, parts, skipped,
     ...(back ? { back: away } : {}), ...(light ? { light } : {}), ...(main.easier ? { easier: main.easier } : {}),
   }
 
   function whyThis(m: Cand, isReview: boolean, isBack: boolean, gone: number): string {
     const g = m.course.goal.name.toLowerCase()
-    if (light) return 'Your goals are resting today. This keeps you moving.'
+    if (light) return aside
     if (m.easier) return `${by.get(m.easier)!.name} was too hard twice running. Do this once, then go back to it.`
     if (isBack && !isReview) return `${gone} days away, so today is lighter.`
     if (isReview) return isBack ? `${gone} days away. See what stayed before adding anything.` : 'You had this. See where it stands now.'
@@ -248,28 +292,20 @@ export function buildLesson(skills: Skill[], full: ArborState, ask: LessonAsk): 
   }
 }
 
-// ── the gym ─────────────────────────────────────────────────────────────────
-const gymAvoid = (name: string): Category[] => GYM_WEEK.find((g) => g.name === name)?.avoid ?? []
-/** The session that comes next in the split, from the workouts Strong has logged. */
-export const gymFor = (s: ArborState, day: string): GymDay => {
-  const l: Record<string, { type: string }> = {}
-  for (const g of Object.values(s.gym ?? {})) if (!g.gone && g.day <= day) l[g.day] = { type: g.name }
-  return Object.keys(l).length ? nextGymDay(l, day) : gymDayFor(day)
-}
-
 /** The day's plan, for the apps that show a list: the lesson's skills, and one drill for the gym if a goal needs the gym. */
-export function goalPlan(skills: Skill[], s: ArborState, day: string, gym?: GymDay): DayPlan | null {
-  if (!s.goals?.ids.length) return null
+export function goalPlan(skills: Skill[], s: Training, day: string, gym?: GymDay): DayPlan | null {
+  if (!hasGoals(s)) return null
   const l = buildLesson(skills, s, { day, ...(gym ? { gym } : {}) })
   const morning = [...new Set((l?.parts ?? []).map((p) => p.skill).filter((x): x is string => Boolean(x)))]
   const by = index(skills), at = gym ?? gymFor(s, day)
-  const g = buildLesson(skills, s, { day, place: 'gym', gym: at })
+  const g = skillGoals(s).length ? buildSkills(skills, s, { day, place: 'gym', gym: at }) : null
   const drill = (g?.parts ?? []).map((p) => p.skill).find((id) => id && !morning.includes(id) && placeOf(by.get(id)!) === 'gym' && at.addon.includes(categoryOf(by.get(id)!)))
   return { morning, gym: drill ? [drill] : [] }
 }
 
 /** What a finished lesson leaves for next time, in one line. */
-export function comesNext(skills: Skill[], s: ArborState, goalId: string, day: string): string {
+export function comesNext(skills: Skill[], s: Training, goalId: string, day: string): string {
+  if (isFlex(goalId)) return flexNext(s, goalId, day)
   const c = courseOf(skills, s, goalId, day)
   if (!c) return ''
   if (c.done) return `${c.goal.name}: every step met.`
@@ -278,8 +314,13 @@ export function comesNext(skills: Skill[], s: ArborState, goalId: string, day: s
 }
 
 /** The last thing that got better on your goals, if it was recent enough to still be news. */
-export function latestGain(skills: Skill[], s: ArborState, day: string, within = 21): { skill: Skill; text: string; day: string } | null {
+export function latestGain(skills: Skill[], s: Training, day: string, within = 21): { skill: Skill; text: string; day: string } | null {
   let top: { skill: Skill; text: string; day: string } | null = null
-  for (const id of s.goals?.ids ?? []) for (const x of courseOf(skills, s, id, day)?.steps ?? []) for (const r of recordsOf(x.skill, x.s.days)) if (r.was !== undefined && daysBetween(r.day, day) <= within && (!top || r.day > top.day)) top = { skill: x.skill, text: r.text, day: r.day }
+  for (const id of skillGoals(s)) for (const x of courseOf(skills, s, id, day)?.steps ?? []) for (const r of recordsOf(x.skill, x.s.days)) if (r.was !== undefined && daysBetween(r.day, day) <= within && (!top || r.day > top.day)) top = { skill: x.skill, text: r.text, day: r.day }
+  // more range than the reading before, by more than the tape can be wrong
+  for (const id of flexOf(s).ids) for (const mid of PATH_BY_ID.get(id)!.measures) for (const side of sidesOf(MEASURE_BY_ID.get(mid)!)) {
+    const m = MEASURE_BY_ID.get(mid)!, [was, now] = readings(s, mid, side, day).slice(-2), by = was && now ? (m.better === 'down' ? was.cm - now.cm : now.cm - was.cm) : 0, skill = index(skills).get(id)
+    if (skill && by >= m.noise && daysBetween(now.day, day) <= within && (!top || now.day > top.day)) top = { skill, text: `${by} cm more range${side ? `, ${side === 'L' ? 'left' : 'right'}` : ''}`, day: now.day }
+  }
   return top
 }

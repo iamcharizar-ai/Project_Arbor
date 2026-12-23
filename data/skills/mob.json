@@ -169,7 +169,7 @@
       "icon": "🏋️",
       "kind": "bridge",
       "req": [
-        "plow-pose"
+        "touching-toes"
       ],
       "tiers": {
         "u": "Weighted pike stretch, light load",

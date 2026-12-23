@@ -65,10 +65,26 @@ export const GOAL_LIST: Goal[] = [
     { name: 'One arm, raised', aim: 'Full range with the hand on a box', steps: ['elevated-oap', 'oap-eccentric'] },
     { name: 'One-arm push-up', aim: 'From the floor, without twisting', steps: ['one-arm-pushup'] },
   ] },
-  { id: 'pancake', name: 'Pancake', why: 'Chest to the floor between open legs. It opens the press to handstand.', stages: [
-    { name: 'Hamstring length', aim: 'Palms flat with straight knees', steps: ['touching-toes', 'plow-pose'] },
+  // the flexibility track: core/flex.ts decides what a session of these is, and measures them. The steps are what the tree asks for.
+  { id: 'pancake', name: 'Pancake and pike', why: 'Chest to the floor between open legs. It opens the L-sit and the press to handstand.', stages: [
+    { name: 'Hamstring length', aim: 'Palms flat with straight knees', steps: ['touching-toes'] },
     { name: 'Strong in the stretch', aim: 'Control at the end of the range', steps: ['hamstring-loaded-pike', 'pike-compression-stretch'] },
     { name: 'Pancake', aim: 'Flat back, chest down', steps: ['pancake'] },
+  ] },
+  { id: 'front-split', name: 'Front split', why: 'One leg in front, one behind, hips square. Long hip flexors and hamstrings.', stages: [
+    { name: 'Hamstring length', aim: 'Palms flat with straight knees', steps: ['touching-toes', 'hamstring-loaded-pike', 'pike-compression-stretch'] },
+    { name: 'Hip flexors and control', aim: 'Slide in and out without falling into it', steps: ['couch-stretch', 'front-split-strength'] },
+    { name: 'Front split', aim: 'Hips down and square, each side', steps: ['front-split'] },
+  ] },
+  { id: 'middle-split', name: 'Middle split', why: 'Both legs out to the side. Inner thighs that are long and strong.', stages: [
+    { name: 'Hips that turn', aim: 'Room in the joint before length', steps: ['active-flexibility-basics', 'hip-rotation'] },
+    { name: 'Strong and wide', aim: 'Hold yourself up in a wide stance', steps: ['middle-split-strength'] },
+    { name: 'Middle split', aim: 'Hips level with the feet', steps: ['middle-split'] },
+  ] },
+  { id: 'bridge-wheel', name: 'Overhead and bridge', why: 'Shoulders and an upper back that open. It straightens a handstand.', stages: [
+    { name: 'Overhead', aim: 'Arms by the ears with the ribs down', steps: ['active-flexibility-basics', 'shoulder-flexion'] },
+    { name: 'Ready to press', aim: 'Wrists, chest and hips, each by itself', steps: ['joint-prep-wrists', 'camel-pose', 'bridge-prep'] },
+    { name: 'Bridge', aim: 'Straight arms, chest over the hands', steps: ['bridge-wheel'] },
   ] },
 ]
 export const GOAL_BY_ID: Map<string, Goal> = new Map(GOAL_LIST.map((g) => [g.id, g]))
@@ -81,12 +97,12 @@ const RANK: Record<Place, number> = { floor: 0, home: 1, gym: 2 }
 export const PLACE_NAME: Record<Place, string> = { floor: 'Floor only', home: 'Home', gym: 'Gym' }
 export const PLACE_HAS: Record<Place, string> = { floor: 'Floor, a wall and a chair', home: 'Also a doorway bar, parallettes and a band', gym: 'Also a high bar, dip bars, rings and a low bar' }
 // a doorway bar, parallettes or a loaded stretch: home, but not a hotel room
-const HOME_KIT = new Set(['dead-hang', 'active-hang', 'scapula-pullup', 'assisted-pullup', 'pullup', 'chest-pullup', 'explosive-pullup-chest', 'tuck-fl', 'adv-tuck-fl', 'single-leg-tuck-fl', 'adv-single-leg-tuck-fl', 'piked-straddle-front-lever', 'straddle-fl', 'half-lay-front-lever', 'full-fl', 'tucked-lsit', 'lsit', 'elbow-lever', 'hamstring-loaded-pike', 'chin-up', 'weighted-pullup', 'hanging-leg-raise'])
+const HOME_KIT = new Set(['dead-hang', 'active-hang', 'scapula-pullup', 'assisted-pullup', 'pullup', 'chest-pullup', 'explosive-pullup-chest', 'tuck-fl', 'adv-tuck-fl', 'single-leg-tuck-fl', 'adv-single-leg-tuck-fl', 'piked-straddle-front-lever', 'straddle-fl', 'half-lay-front-lever', 'full-fl', 'tucked-lsit', 'lsit', 'elbow-lever', 'chin-up', 'weighted-pullup', 'hanging-leg-raise'])
 export const placeOf = (s: Skill): Place => (GYM_SET.has(s.id) || s.branch === 'Bar Dynamics' ? 'gym' : HOME_KIT.has(s.id) || categoryOf(s) === 'pull' ? 'home' : 'floor')
 export const fits = (s: Skill, at: Place): boolean => RANK[placeOf(s)] <= RANK[at]
 export const KIT: Record<string, string> = {
   'wall-handstand': 'Wall', 'assisted-handstand': 'Wall', 'wall-line-drill': 'Wall', 'toe-pulls': 'Wall', 'freestanding-kickups': 'Clear floor space', 'handstand-bail': 'Clear floor, a mat', handstand: 'Clear floor space',
   'pistol-box-negative': 'A box or a chair', 'elevated-oap': 'A box or a bench', 'tucked-lsit': 'Parallettes or the floor', lsit: 'Parallettes or the floor', 'elbow-lever': 'Parallettes or the floor, a mat',
-  'assisted-pullup': 'Bar and a band', 'banded-muscle-up-transition': 'High bar and a band', 'hamstring-loaded-pike': 'A light weight',
+  'assisted-pullup': 'Bar and a band', 'banded-muscle-up-transition': 'High bar and a band', 'hamstring-loaded-pike': 'A light weight, or a filled bag', 'couch-stretch': 'A wall or a sofa', 'shoulder-dislocates': 'A band or a towel', 'thoracic-extension': 'A rolled towel', 'shoulder-flexion': 'A chair', 'front-split': 'Books and two chairs', 'middle-split': 'A wall',
 }
 export const kitOf = (s: Skill): string => KIT[s.id] ?? (placeOf(s) === 'gym' ? 'Gym bar, dip bars or rings' : placeOf(s) === 'home' ? 'Pull-up bar' : 'Just the floor')

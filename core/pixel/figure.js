@@ -70,7 +70,8 @@ class Grid {
 
 const R = Math.round
 
-export function renderPose(spec) {
+/** `frame`, from frameOf, holds a set of poses still: the same floor and the same place, so that one can move into the next. */
+export function renderPose(spec, frame) {
   const j = build(spec)
   const pts = Object.fromEntries(Object.entries(j).map(([k, p]) => [k, [R(p[0]), R(p[1])]]))
 
@@ -84,10 +85,10 @@ export function renderPose(spec) {
   const hasFloor = props.some((p) => p === 'floor' || p === 'box' || p === 'bars' || p === 'para')
   const padBottom = hasFloor ? 1 : 0
   const w = x1 - x0 + 1, h = y1 - y0 + 1 + padBottom
-  const dx = Math.floor((G - w) / 2) - x0
-  const dy = Math.floor((G - h) / 2) - y0
+  const dx = frame ? frame.dx : Math.floor((G - w) / 2) - x0
+  const dy = frame ? frame.floor - y1 : Math.floor((G - h) / 2) - y0
   for (const p of Object.values(pts)) { p[0] += dx; p[1] += dy }
-  const bx0 = x0 + dx, bx1 = x1 + dx, by0 = y0 + dy, by1 = y1 + dy
+  const bx0 = frame ? 2 : x0 + dx, bx1 = frame ? G - 3 : x1 + dx, by0 = y0 + dy, by1 = y1 + dy
 
   const g = new Grid()
 
@@ -190,3 +191,17 @@ export function renderPose(spec) {
   }
   return g.px
 }
+
+function extent(spec) {
+  const j = build(spec); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
+  for (const [k, p] of Object.entries(j)) { const r = k === 'head' ? 1 : 0, x = R(p[0]), y = R(p[1]); x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r) }
+  return { x0, x1, h: y1 - y0 + 1 }
+}
+/** Where to stand every pose of one movement: hips over the same spot, the lowest point on the same floor. */
+export function frameOf(specs) {
+  const e = specs.map(extent), x0 = Math.min(...e.map((x) => x.x0)), x1 = Math.max(...e.map((x) => x.x1)), h = Math.max(...e.map((x) => x.h))
+  return { dx: Math.floor((G - (x1 - x0 + 1)) / 2) - x0, floor: Math.min(G - 2, Math.floor((G + h) / 2)) }
+}
+const mix = (a, b, k) => (Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k)
+/** The pose `k` of the way from one to the other. Both spell out the same limbs. */
+export const between = (a, b, k) => ({ ...a, ...Object.fromEntries(Object.keys(a).filter((q) => q !== 'props' && b[q] !== undefined).map((q) => [q, mix(a[q], b[q], k)])) })

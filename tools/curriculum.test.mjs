@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { SKILLS, SKILL_BY_ID } from '../core/skills.ts'
 import { route, planFor } from '../core/coach.ts'
 import { GOAL_LIST, TAUGHT, fits, stepsOf } from '../core/goals.ts'
-import { TIMES, buildLesson, courseOf, stuckOn, targetSet } from '../core/lesson.ts'
+import { RELATED, TIMES, buildLesson, courseOf, stuckOn, targetSet } from '../core/lesson.ts'
+import { FLEX_SKILLS, isFlex } from '../core/flex.ts'
 import { beatenOn, daysOf, effective, recordsOf, standing } from '../core/mastery.ts'
 import { categoryOf } from '../core/meta.ts'
 import { asArbor, emptyArbor, foldArbor, lessonOn } from '../core/model.ts'
@@ -37,6 +38,7 @@ test('a lesson fits its time and its place, whatever the history', () => {
     assert.ok(l.minutes <= minutes && l.minutes >= Math.min(8, minutes * 0.4), `${g.id} ${minutes} ${place}: ${l.minutes}`)
     assert.equal(l.parts[0].kind, 'prep')
     for (const p of l.parts) { if (p.skill) assert.ok(fits(k(p.skill), place), `${p.skill} at ${place}`); assert.ok(p.minutes > 0 && p.sets > 0) }
+    if (isFlex(g.id)) continue // tools/training.test.mjs
     const cats = l.parts.filter((p) => p.skill && p.kind !== 'check').map((p) => categoryOf(k(p.skill)))
     assert.equal(new Set(cats).size, cats.length, 'one of each kind of work')
   }
@@ -135,8 +137,9 @@ test('an older device copy loses nothing, and no goals keeps the old rotation', 
 })
 import { TEACH, PREP } from '../src/lib/teach.js'
 test('every taught step has a whole lesson', () => {
-  for (const id of TAUGHT) { const t = TEACH[id]; assert.ok(t, id); assert.equal(t.do.length, 3, id); assert.equal(t.fix.length, 2, id); for (const f of ['what', 'setup', 'easier', 'counts', 'stop']) assert.ok(t[f]?.length > 8, `${id} ${f}`) }
-  for (const id of Object.keys(TEACH)) assert.ok(TAUGHT.has(id), `${id} is taught by no curriculum`)
+  const all = new Set([...TAUGHT, ...FLEX_SKILLS, ...Object.values(RELATED).flat().map(([id]) => id)])
+  for (const id of all) { const t = TEACH[id]; assert.ok(t, id); assert.equal(t.do.length, 3, id); assert.equal(t.fix.length, 2, id); for (const f of ['what', 'setup', 'easier', 'counts', 'stop']) assert.ok(t[f]?.length > 8, `${id} ${f}`) }
+  for (const id of Object.keys(TEACH)) assert.ok(all.has(id), `${id} is taught by no curriculum`)
   assert.deepEqual(Object.keys(PREP).sort(), ['hips', 'shoulders', 'trunk', 'wrists'])
 })
 test('time away is said even when the next step is something already begun', () => {

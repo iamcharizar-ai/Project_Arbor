@@ -3589,7 +3589,7 @@ export const SKILLS: Skill[] = [
   "branch": "Flexibility",
   "family": "mob",
   "req": [
-   "plow-pose"
+   "touching-toes"
   ],
   "tiers": {
    "u": "Weighted pike stretch, light load",

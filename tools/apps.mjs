@@ -50,7 +50,7 @@ export async function withApps(apps, { today, seed = [] }, run) {
   try {
     for (const a of apps) {
       const vite = await from(a, 'vite'), createServer = vite.createServer ?? vite.default.createServer, cwd = process.cwd(); process.chdir(join(ROOT, a))
-      const v = await createServer({ root: join(ROOT, a), server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' }); await v.listen(); process.chdir(cwd)
+      const v = await createServer({ root: join(ROOT, a), server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, fs: { strict: false } }, logLevel: 'error' }); await v.listen(); process.chdir(cwd)
       servers.push(v); url[a] = new URL(v.resolvedUrls.local[0]).origin; process.env[`VITE_${a.toUpperCase()}_URL`] = url[a] // an app started after this one links to it here, never to the real site
     }
     browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined })

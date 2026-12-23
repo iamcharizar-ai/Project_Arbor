@@ -3,9 +3,11 @@ import { useSyncExternalStore } from 'react'
 import { SKILLS, SKILL_BY_ID } from '../../core/skills.ts'
 import { beatenOn, daysOf, standing } from '../../core/mastery.ts'
 import { comesNext } from '../../core/lesson.ts'
+import { newest } from '../../core/flex.ts'
+import { plusDays } from '../../core/horizon.ts'
 import { coachState, getState, saveLesson, trainingDay } from './store.js'
 
-const KEY = 'arbor-lesson-v1'
+const KEY = 'arbor-lesson-v1', dayBefore = (d) => plusDays(d, -1)
 const read = () => { try { const x = JSON.parse(localStorage.getItem(KEY) || 'null'); return x?.id && Array.isArray(x.lesson?.parts) ? x : null } catch { return null } }
 let live = read()
 const ls = new Set()
@@ -34,9 +36,11 @@ export function entriesOf(l) {
   l.lesson.parts.forEach((p, i) => {
     const g = l.log[i]
     if (!p.skill || !g) return
-    const best = g.sets?.length ? Math.max(...g.sets) : g.tier
-    if (best === undefined && !g.q && !g.of && !g.done) return
+    // a stretch is so many seconds of work, not a number to beat
+    const stretch = p.kind === 'stretch', best = stretch ? undefined : g.sets?.length ? Math.max(...g.sets) : g.tier
+    if (best === undefined && !g.q && !g.of && !g.done && !g.sets?.length) return
     const e = out.get(p.skill) ?? { skill: p.skill }
+    if (stretch && g.sets?.length) e.dose = (e.dose ?? 0) + g.sets.reduce((n, x) => n + x, 0) * (p.sides ?? 1)
     if (best !== undefined) e.got = Math.max(best, e.got ?? 0)
     if (p.kind === 'check' && g.sets?.length) e.test = true
     if (g.q) e.q = g.q
@@ -46,22 +50,25 @@ export function entriesOf(l) {
   return [...out.values()]
 }
 
+/** What was measured: { m, side, cm } for each reading taken. */
+export const rangesOf = (l) => l.lesson.parts.flatMap((p, i) => (p.measure ? Object.entries(l.log[i]?.cm ?? {}).filter(([, cm]) => Number.isFinite(cm)).map(([side, cm]) => ({ m: p.measure, side, cm })) : []))
+
 /** Write it, and say what it did. Null if nothing was done. */
 export function finish() {
   const l = live
   if (!l) return null
-  const entries = entriesOf(l)
-  if (!entries.length) return null
+  const entries = entriesOf(l), ranges = rangesOf(l)
+  if (!entries.length && !ranges.length) return null
   const before = coachState()
   const was = new Map(entries.map((e) => [e.skill, standing(SKILL_BY_ID.get(e.skill), before, l.day)]))
   const minutes = Math.max(1, Math.min(180, Math.round((Date.now() - Date.parse(l.startedAt)) / 60000)))
-  saveLesson({ id: l.id, day: l.day, goal: l.lesson.goal, focus: l.lesson.focus, minutes, entries })
+  saveLesson({ id: l.id, day: l.day, goal: l.lesson.goal, focus: l.lesson.focus, minutes, entries, ranges })
   const after = coachState(getState())
   const told = entries.map((e) => {
     const skill = SKILL_BY_ID.get(e.skill), now = standing(skill, after, l.day), a = was.get(e.skill)
     return { ...e, state: now.state, moved: now.state !== a.state && now.bestRank >= a.bestRank ? now.state : null, records: beatenOn(skill, daysOf(skill, after), l.day) }
   })
-  const done = { id: l.id, minutes, told, next: comesNext(SKILLS, after, l.lesson.goal, l.day), goal: l.lesson.goal }
+  const done = { id: l.id, minutes, told, ranges: ranges.map((r) => ({ ...r, was: newest(before, r.m, r.side, dayBefore(l.day))?.cm })), next: comesNext(SKILLS, after, l.lesson.goal, l.day), goal: l.lesson.goal }
   set(null)
   return done
 }

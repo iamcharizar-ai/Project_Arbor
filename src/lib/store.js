@@ -3,7 +3,9 @@ import { BUNDLED } from './bundledTree.js'
 import { createLedger } from '../../core/ledger.ts'
 import { practiceDate } from '../../core/day.ts'
 import { planFor } from '../../core/coach.ts'
-import { asArbor, canonicalId, emptyArbor, foldArbor } from '../../core/model.ts'
+import { asArbor, canonicalId, emptyArbor } from '../../core/model.ts'
+import { RANGE_EVENT, TRAINING_EVENTS, foldTraining } from '../../core/flex.ts'
+import { AIM_EVENT, aimRow } from '../../core/horizon.ts'
 
 // Local-first store. Progress + the PR log live in localStorage so the app
 // works offline. When the shared ledger is configured (VITE_SUPABASE_*), every
@@ -359,25 +361,32 @@ export function coachState(tree = state) {
 export const todayPlan = (tree, day) => planFor(SKILLS, coachState(tree), day)
 
 /** What you are working towards, for every app. */
-export function setGoals(ids, minutes, place) {
-  const day = trainingDay()
-  state = { ...state, shared: foldArbor(state.shared, [ledger.emit('arbor_goals', { ids: JSON.stringify(ids.slice(0, 3)), minutes, place }, day)]) }
+export function setGoals(ids, minutes, place, flex = [], flexDays = 2) {
+  send('arbor_goals', { ids: JSON.stringify(ids.slice(0, 3)), minutes, place, flex: JSON.stringify(flex.slice(0, 2)), flexDays })
+}
+function send(type, payload, day = trainingDay()) {
+  state = { ...state, shared: foldTraining(state.shared, [ledger.emit(type, payload, day)]) }
   persist()
   bus.emit()
 }
+/** The review date, and when the baseline counts from. */
+export const setAim = (aim) => send(AIM_EVENT, aimRow('arbor', aim))
+/** What is kept the same each time something is measured. */
+export const setSame = (m, same) => send(RANGE_EVENT, { m, same })
+export const dropRange = (m, side, day) => send(RANGE_EVENT, { m, side, gone: true }, day)
 
 /**
  * A finished lesson, written once: one row for each skill and one for the lesson. A practice set is not a claim about your limit,
  * so your current number moves only when a set beat it or when you tested it on purpose.
  */
-export function saveLesson({ id, day, goal, focus, minutes, entries }) {
+export function saveLesson({ id, day, goal, focus, minutes, entries, ranges = [] }) {
   if (state.shared.lessons?.[day]?.[id]) return
-  const events = []
+  const events = ranges.map((r) => ledger.emit(RANGE_EVENT, { ...r, lesson: id }, day))
   for (const e of entries) {
     const skill = BY_ID.get(e.skill)
     if (!skill) continue
     const payload = { skillId: skill.id, done: true, lesson: id }
-    for (const k of ['got', 'q', 'load', 'help', 'hit', 'of']) if (e[k] !== undefined && e[k] !== null) payload[k] = e[k]
+    for (const k of ['got', 'q', 'load', 'help', 'hit', 'of', 'dose']) if (e[k] !== undefined && e[k] !== null) payload[k] = e[k]
     if (e.test) payload.test = true
     const now = valueOf(skill)
     const value = e.got !== undefined && (e.test || e.got > now) && e.got !== now && !(e.help > 0) ? e.got : undefined
@@ -386,8 +395,9 @@ export function saveLesson({ id, day, goal, focus, minutes, entries }) {
     if (value !== undefined) applyValue(skill, value, { day, quiet: true })
     else state = { ...state, progress: { ...state.progress, [skill.id]: { ...rec(skill.id), asOf: day } } }
   }
-  events.push(ledger.emit('lesson', { id, goal, focus, minutes, skills: JSON.stringify(entries.map((e) => e.skill)) }, day))
-  state = { ...state, shared: foldArbor(state.shared, events) }
+  // measured and nothing else done: the reading is kept, and the day is still open
+  if (entries.length) events.push(ledger.emit('lesson', { id, goal, focus, minutes, skills: JSON.stringify(entries.map((e) => e.skill)) }, day))
+  state = { ...state, shared: foldTraining(state.shared, events) }
   persist()
   bus.emit()
 }
@@ -400,9 +410,9 @@ function record(payload, day) {
     // Only publish once the first server replay has finished.
     const event = sync.status === 'live' ? ledger.emit('plan', data, day)
       : { day, type: 'plan', payload: data, at: '9999-12-31' }
-    shared = foldArbor(shared, [event])
+    shared = foldTraining(shared, [event])
   }
-  state = { ...state, shared: foldArbor(shared, [ledger.emit('skill', payload, day)]) }
+  state = { ...state, shared: foldTraining(shared, [ledger.emit('skill', payload, day)]) }
 }
 
 export function setValue(skill, value) {
@@ -435,7 +445,7 @@ const syncBus = createEmitter()
 export const useSync = () => useSyncExternalStore(syncBus.on, () => sync)
 
 function onLedgerEvents(events, boot) {
-  const shared = foldArbor(state.shared, events)
+  const shared = foldTraining(state.shared, events)
   let changed = shared !== state.shared
   const best = { ...state.best }
   state = { ...state, shared }
@@ -486,7 +496,7 @@ const ledger = createLedger({
   url: LEDGER_OFF ? undefined : import.meta.env.VITE_SUPABASE_URL,
   key: LEDGER_OFF ? undefined : import.meta.env.VITE_SUPABASE_ANON_KEY,
   app: 'arbor',
-  types: ['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'],
+  types: [...TRAINING_EVENTS],
   onEvents: onLedgerEvents,
   onStatus: (status, pending) => { sync = { status, pending }; syncBus.emit() },
 })
