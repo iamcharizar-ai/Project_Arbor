@@ -44,16 +44,23 @@ The tree is one `<canvas>` (no per-node DOM, no graph library). The render loop 
 
 `core/` is the part of Arbor that other apps embed (Life OS and Strong): the skill list, the event fold, the ledger client, the pixel figures and **the coach**. `npm run core` regenerates `core/skills.ts` from the data and copies `core/` into the sibling repos.
 
-**Goals and lessons.** You choose up to three goals (`core/goals.ts`: ten curricula, each a few named stages over the tree's own prerequisites). Everything else is worked out from evidence, never stored:
+**Goals and lessons.** You choose up to three goals (`core/goals.ts`: curricula for skills and for flexibility, each a few named stages over the tree's own prerequisites). Everything else is worked out from evidence, never stored:
 
 - `core/mastery.ts` reads a state for each skill (learning, achieved, consistent on three separate days, mastered, maintaining, due a retest) and each kind of record (reps, hold, added weight, help, landing rate, standard). A best never goes away when today's ability drops.
 - `core/lesson.ts` builds one lesson: a warm-up, the single next step, a test when it would say something, and other goals only if the time allows. It fits 10 to 45 minutes and the floor, your home kit or the gym. Pushing, pulling and legs get a day off, counted across Arbor and Strong. After two misses it goes back a step once. After two weeks away it is lighter and starts with something you had.
 - `src/lib/teach.js` holds what a coach would say for each taught step. A skill with no lesson is on the tree to track and is never prescribed.
 - Strong's sets are read as evidence from its own `workout` rows. A pull-up there clears the same step here, and Arbor never writes it again.
 
-Events: `arbor_goals` (latest wins), `lesson` (one row for one finished lesson), and `skill` rows that also carry the best set, how it went and any help. With no goals chosen, the older rotation in `core/coach.ts` still answers, so nothing changes until you choose.
+**Two tracks.** Skills and Flexibility are chosen apart, up to three skills and two paths. Flexibility gets its own days of the week (`flexDays`), placed by `core/load.ts` where the gym leaves room: the queue and the workouts logged in Strong decide which muscles are fresh.
 
-`npm test` covers the rules, and that every shared copy in the other apps is up to date. `node --experimental-strip-types tools/lesson-room.mjs` walks the whole path through Life OS, Arbor and Strong in a browser, on made-up data.
+- `core/flex.ts` holds the four paths (pancake and pike, front split, middle split, overhead and bridge), each in three levels, and what each is measured by. **The tape is the record; seconds are only how much was done** (`dose`), so a long hold in an easy version never looks like progress. A reading is asked for about once a month, after the warm-up, with the same set-up, left and right apart where it matters. Two readings closer than the `noise` of a measure are the same reading.
+- When a skill cannot be trained today, `core/lesson.ts` gives a related drill or a flexibility session, and the lesson says why.
+- `core/horizon.ts` is the review date (May 31, 2027 until changed), its monthly checkpoints, and the shape every forecast has. Woodshed has a copy.
+- `core/forecast.ts` works out an expected and a stretch milestone. **Nothing of a forecast is stored**, so a missed week or a new measurement moves the route by itself. The weeks a step takes and the centimetres a week are cautious guesses of ours, not from a study; once there is about a month of readings your own rate is used.
+
+Events: `arbor_goals` (latest wins; `flex` and `flexDays` hold the flexibility side), `lesson` (one row for one finished lesson), `range` (one reading with the tape: `m`, `side`, `cm`), `aim` (an app's review date and what it is judged by; Strong, Second Wind and Woodshed write their own), and `skill` rows that also carry the best set, how it went and any help, or the `dose` of a stretch. With no goals chosen, the older rotation in `core/coach.ts` still answers, so nothing changes until you choose.
+
+`npm test` covers the rules, and that every shared copy in the other apps is up to date. `node --experimental-strip-types tools/lesson-room.mjs` walks the whole path through Life OS, Arbor and Strong in a browser, on made-up data; `training-room.mjs`, `wind-room.mjs` and `shed-room.mjs` do the same for the two tracks, Second Wind and Woodshed.
 
 ### Sync
 
