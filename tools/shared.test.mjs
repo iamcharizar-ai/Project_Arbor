@@ -12,7 +12,7 @@ const files = (d, at = '') => readdirSync(join(d, at)).flatMap((n) => (statSync(
 // owner, copy, what to run in the owner, and which of the owner's files the copy leaves out on purpose
 const SHARED = [
   ['arbor/core', 'lifeos/src/arbor-core', 'arbor'], ['arbor/core', 'strong/src/arbor-core', 'arbor'],
-  ['woodshed/core', 'lifeos/src/woodshed-core', 'woodshed', ['ledger.ts']], ['woodshed/core', 'pokedex/src/linked/woodshed', 'woodshed', ['ledger.ts', 'coach.ts']],
+  ['woodshed/core', 'lifeos/src/woodshed-core', 'woodshed', ['ledger.ts']], ['woodshed/core', 'pokedex/src/linked/woodshed', 'woodshed', ['ledger.ts', 'coach.ts', 'horizon.ts', 'joins.ts', 'season.ts']],
   ['pokedex/core', 'lifeos/src/game-core', 'pokedex', null],
 ]
 for (const [a, b, run, skip = []] of SHARED) test(`${b} is ${a}`, { skip: !existsSync(join(ROOT, a)) || !existsSync(join(ROOT, b)) }, () => {

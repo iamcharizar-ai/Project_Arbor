@@ -1,0 +1,17 @@
+// Woodshed's season and its short day, with Life OS beside it, in real browsers on made-up practice.
+//   node --experimental-strip-types tools/shed-room.mjs      SHOT=<folder> for pictures
+import assert from 'node:assert/strict'
+import { withApps } from './apps.mjs'
+const T = '2027-02-14', SHOT = process.env.SHOT, step = (s) => console.log('ok', s), back = (n) => new Date(Date.parse(T + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10)
+let k = 0
+const row = (type, day, payload) => ({ type, day, at: `${day}T05:${String(k++ % 60).padStart(2, '0')}:00.000Z`, payload }), log = (itemId, ago, feel, bpm) => row('guitar', back(ago), { itemId, done: true, feel, ...(bpm ? { bpm } : {}) })
+const { ITEMS, ITEM_BY_ID } = await import('../../woodshed/core/course.ts'), { needed } = await import('../../woodshed/core/coach.ts'), PART = 'sb-come-as-you-are', need = [...needed(ITEMS, PART)]
+const seed = [row('config', '2026-10-01', { habits: JSON.stringify([{ id: 'woodshed-guitar', name: 'Woodshed', emoji: '🎸', tier: 'pillar', spans: [{ from: '2026-10-01', to: null }] }]), deleted: '["arbor-morning","gym"]' }), row('sunday', '2026-10-01', { tasks: '[]' }), row('day_start', T, {}), ...need.flatMap((id) => { const it = ITEM_BY_ID.get(id); return [20, 18, 16, 14].map((n) => log(id, n, 2, it.target)) })]
+await withApps(['woodshed', 'lifeos'], { today: T, seed }, async ({ device, url, of, sent }) => {
+  const a = await device({ clock: `${T}T18:00:00` }), p = a.page, shot = async (n, h) => { if (!SHOT) return; await p.waitForTimeout(400); if (h) await p.setViewportSize({ width: 375, height: h }); await p.screenshot({ path: `${SHOT}/shed-${n}.png` }); if (h) await p.setViewportSize({ width: 375, height: 812 }) }
+  await p.goto(url.woodshed); const card = p.locator('.may-card'); await card.waitFor(); await shot('today', 1900); await card.click(); await p.locator('.season select').selectOption(PART); await sent('aim', 1); await p.getByRole('heading', { name: /Come As You Are/ }).waitFor(); assert.match(await p.locator('.way .exp').textContent(), /whole part/i); assert.equal(await p.locator('.way ol li').count(), 5); await shot('season', 1300); step('a piece for the season, with a way to the date')
+  await p.getByRole('button', { name: 'Today', exact: true }).first().click(); const n = await p.locator('.task').count(); await p.getByRole('button', { name: /^Only \d+ minutes today/ }).click(); await sent('guitar_short', 1); const few = await p.locator('.task').count(); assert.ok(few >= 1 && few < n, `${few} of ${n}`); await shot('short', 1500); step(`a short day: ${few} of ${n}`)
+  for (let i = 0; i < few; i++) { await p.locator('.task:not(.done)').first().click(); await p.getByRole('button', { name: 'Clean', exact: true }).click(); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.locator('.pr-stage').waitFor({ state: 'detached' }) }
+  await p.getByRole('heading', { name: 'Every lantern is lit.' }).waitFor()
+  const l = await device({ clock: `${T}T19:00:00` }); await l.page.goto(url.lifeos); await l.page.getByRole('button', { name: /done today · show/ }).click({ timeout: 25000 }).catch(() => {}); await l.page.locator('.shed-row', { hasText: 'Session done' }).waitFor({ timeout: 25000 }); await sent('tick', 1); assert.equal(of('tick')[0].payload.habitId, 'woodshed-guitar'); step('Life OS takes the short day for the day'); assert.deepEqual([...a.errors, ...l.errors], [])
+})
