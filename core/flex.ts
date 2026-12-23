@@ -233,7 +233,7 @@ export function buildFlex(skills: readonly Skill[], full: Training, ask: LessonA
   if (!parts.some((x) => x.kind === 'stretch')) return null
   // on the floor by the tape: now it is worth asking for the real thing, held
   const m0 = MEASURE_BY_ID.get(p.measures[0])!, there = m0.goal !== null && lv === 3 && sidesOf(m0).every((x) => { const r = newest(s, m0.id, x, day); return r && r.cm <= m0.goal! + m0.noise })
-  if (there && !gentle && left >= 2 && goal.unit && goal.t) { const st = standing(goal, s, day), sec = st.next ?? goal.t[2]; parts.push({ kind: 'check', skill: goal.id, minutes: 2, sets: 1, target: sec, rest: 0, why: `The tape says you are there. The next mark is ${sec} seconds.` }) }
+  if (there && !gentle && left >= 2 && goal.unit && goal.t) { const st = standing(goal, s, day), sec = st.next ?? goal.t[2]; parts.push({ kind: 'check', skill: goal.id, minutes: 2, sets: 1, target: sec, rest: 0, why: `The tape says you are there. The next mark is ${sec} seconds.` }); left -= 2 }
   // the time that is left buys more rounds, amount being what adds range: two more of a stretch, one more of the strong work, and then it is enough. Four minutes in one position is the most of it
   const top = new Map(parts.map((x) => [x, x.sets + (x.role === 'strong' ? 1 : 2)]))
   if (!gentle) for (let round = 0; round < 2; round++) for (const x of parts.filter((q) => q.kind === 'stretch').sort((a, b) => ROUNDS[a.role!] - ROUNDS[b.role!])) {
