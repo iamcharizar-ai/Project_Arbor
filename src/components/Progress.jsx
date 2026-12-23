@@ -3,7 +3,7 @@ import { coachState, dropRange, setAim, useTree } from '../lib/store.js'
 import { SKILLS } from '../../core/skills.ts'
 import { MEASURE_BY_ID, PATH_BY_ID, flexOf, readings, sidesOf, skillGoals } from '../../core/flex.ts'
 import { routeOf } from '../../core/forecast.ts'
-import { ESTIMATE, aimOf, dayName, daysTo, plusDays } from '../../core/horizon.ts'
+import { aimOf, dayName, plusDays, weeksText } from '../../core/horizon.ts'
 import { SkillIcon } from './Pixel.jsx'
 import { standardOf, useDay } from './Today.jsx'
 
@@ -28,12 +28,12 @@ function Way({ r, s, day, open, flip }) {
   </article>
 }
 export default function Progress({ back }) {
-  const tree = useTree(), s = coachState(tree), day = useDay(), aim = aimOf(s.aims, 'arbor'), over = aim.by < day
+  const tree = useTree(), s = coachState(tree), day = useDay(), aim = aimOf(s.aims, 'arbor')
   const skills = useMemo(() => skillGoals(s).map((id) => routeOf(SKILLS, s, id, day, standardOf)).filter(Boolean), [s, day]), flex = useMemo(() => flexOf(s).ids.map((id) => routeOf(SKILLS, s, id, day)).filter(Boolean), [s, day])
   const [open, setOpen] = useState(() => skills[0]?.id ?? flex[0]?.id), [ask, setAsk] = useState(false), ways = (l) => l.map((r) => <Way key={r.id} r={r} s={s} day={day} open={open === r.id} flip={() => setOpen(open === r.id ? null : r.id)} />)
   return <div className="page"><div className="page-in">
     <header className="top"><h1>By {dayName(aim.by)}</h1><button className="quiet" onClick={back}>Today</button></header>
-    <p className="hint">{over ? 'That day has passed. Pick the next one.' : `${Math.round(daysTo(day, aim.by) / 7)} weeks. ${ESTIMATE}`}</p>
+    <p className="hint">{weeksText(aim, day)}</p>
     {skills.length > 0 && <section className="block"><header><h2>Skills</h2></header>{ways(skills)}</section>}
     {flex.length > 0 && <section className="block"><header><h2>Flexibility</h2></header>{ways(flex)}</section>}
     <section className="block aim"><header><h2>The date</h2></header>

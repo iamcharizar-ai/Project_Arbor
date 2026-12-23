@@ -80,4 +80,6 @@ export interface Route {
   note: string | null
 }
 export const ESTIMATE = 'Estimates, from how it has gone so far and what is usual. They move when you do.'
+/** The line under the date. */
+export const weeksText = (aim: Pick<Aim, 'by'>, day: string): string => (aim.by < day ? 'That day has passed. Pick the next one.' : `${Math.round(daysTo(day, aim.by) / 7)} weeks. ${ESTIMATE}`)
 export function gapNote(gap: number | null): string | null { return gap === null ? null : `${gap >= 14 ? `${Math.round(gap / 7)} weeks` : `${gap} days`} without it. The route starts from today, with nothing to catch up on.` }

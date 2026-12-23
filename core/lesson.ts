@@ -1,7 +1,7 @@
 // Builds one lesson: the single next thing to practise towards what you chose, what gets you ready for it, and only as much
 // round it as the time allows. Pure and repeatable: the same evidence, day, time and place give the same lesson in every app.
 import { analyse, route } from './coach.ts'
-import { GOAL_BY_ID, GOAL_LIST, fits, placeOf, stepsOf, type Goal, type Stage } from './goals.ts'
+import { GOAL_BY_ID, fits, placeOf, stepsOf, type Goal, type Stage } from './goals.ts'
 import { daysBetween, effective, recordsOf, standing, type Standing } from './mastery.ts'
 import { categoryOf, type Category } from './meta.ts'
 import type { ArborState, DayPlan, Place, Skill } from './model.ts'
