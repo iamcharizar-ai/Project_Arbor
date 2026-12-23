@@ -20,7 +20,7 @@ const run = (seed, f) => withApps(['strong', 'lifeos'], { today: T, seed }, f)
 const only = process.argv[2]
 if (only !== 'small') await run(base, async ({ device, url, of, sent, rows }) => {
   const a = await device(), p = a.page, shot = shots(p); await p.goto(url.strong)
-  const door = p.locator('.sw-door'); await door.waitFor(); assert.match(await door.textContent(), /Second Wind.*Cycle · 20 min/); await shot('strong-home'); await door.click()
+  const door = p.getByRole('button', { name: 'Second Wind, cardio' }); await door.waitFor(); assert.doesNotMatch(await p.locator('.app').textContent(), /cycle|cardio/i); await shot('strong-home'); await door.click()
   const hero = p.locator('.sw-hero'); await hero.waitFor(); assert.match(await hero.textContent(), /Easy.*Cycle.*20 minutes/); await shot('home'); assert.doesNotMatch(await p.locator('.app').textContent(), /muscle|routine|workout|sets|kg/i); await p.getByRole('button', { name: 'Progress' }).click(); await p.locator('.sw-none').waitFor(); await p.getByRole('button', { name: 'Today' }).click(); step('a home of its own, with nothing of the gym in it')
   await hero.getByRole('button', { name: 'Get ready' }).click(); await p.getByRole('heading', { name: 'Set it up' }).waitFor(); await shot('ready', true)
   await p.getByRole('button', { name: 'How this is decided' }).click(); await shot('how'); await p.getByRole('button', { name: 'Close' }).click()
@@ -46,7 +46,7 @@ if (only !== 'small') await run(base, async ({ device, url, of, sent, rows }) =>
   await q.reload(); await q.locator('.wind-row:not(.is-done)').waitFor({ timeout: 25000 }); await q.waitForTimeout(1500); await lshot('lifeos-due'); const href = await q.locator('.wind-row a').getAttribute('href'); assert.match(href, /open=cardio$/); step('deleted once, gone everywhere')
   await r.goto(url.strong + new URL(href).search); await r.locator('.sw-hero').getByRole('button', { name: 'Get ready' }).click(); await r.getByRole('heading', { name: 'Set it up' }).waitFor(); step('the Life OS row opens straight on it')
   // under five minutes is nothing
-  await r.getByRole('button', { name: 'Start', exact: true }).click(); await r.clock.runFor(60_000); await r.getByRole('button', { name: 'Finish early' }).click(); await r.locator('.confirm').getByRole('button', { name: 'Stop' }).click(); await r.locator('.sw-hero').waitFor(); await r.getByRole('button', { name: 'Leave Second Wind' }).click(); await r.locator('.sw-door').waitFor(); assert.equal(await r.evaluate(() => document.documentElement.classList.contains('wind-on')), false); assert.equal(of('cardio').length, 1); step('a false start is not kept')
+  await r.getByRole('button', { name: 'Start', exact: true }).click(); await r.clock.runFor(60_000); await r.getByRole('button', { name: 'Finish early' }).click(); await r.locator('.confirm').getByRole('button', { name: 'Stop' }).click(); await r.locator('.sw-hero').waitFor(); await r.getByRole('button', { name: 'Leave Second Wind' }).click(); await r.getByRole('button', { name: 'Second Wind, cardio' }).waitFor(); assert.equal(await r.evaluate(() => document.documentElement.classList.contains('wind-on')), false); assert.equal(of('cardio').length, 1); step('a false start is not kept')
   assert.deepEqual([...a.errors, ...b.errors, ...l.errors], [])
 })
 if (only !== 'day') await run([...base, ...built], async ({ device, url }) => {
