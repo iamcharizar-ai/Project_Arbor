@@ -65,6 +65,12 @@ export const GOAL_LIST: Goal[] = [
     { name: 'One arm, raised', aim: 'Full range with the hand on a box', steps: ['elevated-oap', 'oap-eccentric'] },
     { name: 'One-arm push-up', aim: 'From the floor, without twisting', steps: ['one-arm-pushup'] },
   ] },
+  { id: 'ab-rollout', name: 'Ab wheel rollout', why: 'Roll all the way out without the back sagging. A strong middle holds every other skill.', stages: [
+    { name: 'A still middle', aim: 'Ribs down, lower back quiet', steps: ['situp', 'plank', 'hollow-body'] },
+    { name: 'From the knees', aim: 'Out as far as the back stays flat, and back', steps: ['kneeling-ab-rollout'] },
+    { name: 'Standing, lowering', aim: 'Own the way down before the way back', steps: ['ab-rollout-negative'] },
+    { name: 'Standing', aim: 'Out and back from the feet', steps: ['ab-rollout'] },
+  ] },
   // the flexibility track: core/flex.ts decides what a session of these is, and measures them. The steps are what the tree asks for.
   { id: 'pancake', name: 'Pancake and pike', why: 'Chest to the floor between open legs. It opens the L-sit and the press to handstand.', stages: [
     { name: 'Hamstring length', aim: 'Palms flat with straight knees', steps: ['touching-toes'] },
@@ -103,6 +109,7 @@ export const fits = (s: Skill, at: Place): boolean => RANK[placeOf(s)] <= RANK[a
 export const KIT: Record<string, string> = {
   'wall-handstand': 'Wall', 'assisted-handstand': 'Wall', 'wall-line-drill': 'Wall', 'toe-pulls': 'Wall', 'freestanding-kickups': 'Clear floor space', 'handstand-bail': 'Clear floor, a mat', handstand: 'Clear floor space',
   'pistol-box-negative': 'A box or a chair', 'elevated-oap': 'A box or a bench', 'tucked-lsit': 'Parallettes or the floor', lsit: 'Parallettes or the floor', 'elbow-lever': 'Parallettes or the floor, a mat',
+  'kneeling-ab-rollout': 'Ab wheel, a folded towel under the knees', 'ab-rollout-negative': 'Ab wheel, clear floor', 'ab-rollout': 'Ab wheel, clear floor',
   'assisted-pullup': 'Bar and a band', 'banded-muscle-up-transition': 'High bar and a band', 'hamstring-loaded-pike': 'A light weight, or a filled bag', 'couch-stretch': 'A wall or a sofa', 'shoulder-dislocates': 'A band or a towel', 'thoracic-extension': 'A rolled towel', 'shoulder-flexion': 'A chair', 'front-split': 'Books and two chairs', 'middle-split': 'A wall',
 }
 export const kitOf = (s: Skill): string => KIT[s.id] ?? (placeOf(s) === 'gym' ? 'Gym bar, dip bars or rings' : placeOf(s) === 'home' ? 'Pull-up bar' : 'Just the floor')

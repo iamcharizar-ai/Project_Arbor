@@ -147,6 +147,7 @@ export const RELATED: Record<string, [skill: string, why: string][]> = {
   'full-planche': [['joint-prep-wrists', 'The lean is on your wrists.'], ['thoracic-extension', 'Looser before it is asked to round.']],
   'elbow-lever': [['joint-prep-wrists', 'Your wrists hold the whole lever.']],
   'full-bl': [['thoracic-extension', 'Shoulders behind you need an upper back that moves.'], ['shoulder-flexion', 'Both ends of the shoulder, not one.']],
+  'ab-rollout': [['shoulder-flexion', 'Arms overhead with the ribs down is what a long rollout asks.'], ['joint-prep-wrists', 'Your wrists hold the handles.']],
   'one-arm-pushup': [['joint-prep-wrists', 'One wrist, twice the load.'], ['thoracic-extension', 'So the shoulder blade can sit flat.']],
 }
 

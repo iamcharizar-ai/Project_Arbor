@@ -16,6 +16,7 @@ dead-hang:3 active-hang:3 scapula-pullup:3 assisted-pullup:5 pullup:8 dip:6 stra
 assisted-inverted-row:3 inverted-row:5 tuck-fl:7 adv-tuck-fl:10 single-leg-tuck-fl:9 adv-single-leg-tuck-fl:10 piked-straddle-front-lever:10 straddle-fl:14 half-lay-front-lever:12 full-fl:18
 joint-prep-wrists:3 planche-lean:5 planche-lean-pushup:6 pseudo-pushup:6 frog-stand-to-tuck:7 tuck-planche:14 adv-tuck-planche:18 frog-planche:14 piked-straddle-planche:18 straddle-planche:26 half-lay-planche:24 full-planche:40 elbow-lever:6
 german-hang:5 skin-the-cat:5 tuck-bl:6 adv-tuck-bl:8 frog-back-lever:7 piked-straddle-back-lever:8 straddle-bl:10 half-lay-back-lever:10 full-bl:12
+plank:3 hollow-body:4 kneeling-ab-rollout:6 ab-rollout-negative:8 ab-rollout:12
 diamond-pushup:4 uneven-pushup:5 archer-pushup:7 elevated-oap:9 oap-eccentric:7 one-arm-pushup:12`.trim().split(/\s+/).map((x) => x.split(':')).map(([k, v]) => [k, Number(v)]))
 export const weeksFor = (id: string): number | undefined => WEEKS[id]
 /** Sessions a week, for one goal, that the table is written for. */
@@ -57,7 +58,7 @@ function reach(c: Course, weeks: number, quick: number): Stop | null {
   }
   return at
 }
-const unitText = (k: Skill, v: number): string => (k.unit ? `${v} ${k.unit === 'sec' ? 'seconds' : k.unit}` : k.tiers ? (v >= 3 ? k.tiers.m : v === 2 ? k.tiers.p : k.tiers.u) : '')
+const unitText = (k: Skill, v: number): string => (k.unit ? `${v} ${k.unit === 'sec' ? 'seconds' : k.unit === 'reps' && v === 1 ? 'rep' : k.unit}` : k.tiers ? (v >= 3 ? k.tiers.m : v === 2 ? k.tiers.p : k.tiers.u) : '')
 const say = (p: Stop | null, first: Step | undefined): string => {
   const x = p ?? (first ? { step: first, value: first.skill.t ? Math.max(first.s.now, first.skill.t[0]) : 1, whole: false } : null)
   return x ? `${x.step.skill.name}: ${unitText(x.step.skill, x.value)}` : 'All of it, kept'

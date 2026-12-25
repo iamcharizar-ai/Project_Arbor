@@ -136,3 +136,7 @@ test('more time is more rounds, up to a point, and never on a tired day', () => 
   const at = (minutes, ...l) => L(S(goals([], ['pancake']), cm('pancake-chest', 6, 31), cm('pike-reach', 6, 4), ...l), { minutes }), n = (l) => l.parts.reduce((k, x) => k + x.sets, 0)
   const [a, b, c] = [10, 20, 45].map((m) => at(m)); assert.ok(n(a) < n(b) && n(b) <= n(c)); assert.ok(b.minutes >= 14 && b.minutes <= 20, String(b.minutes)); assert.ok(c.minutes <= 25 && c.parts.every((x) => x.sets <= 5)); assert.ok(at(45, gym('Legs', 1)).minutes <= a.minutes)
 })
+test('the ab wheel is a goal of its own, starts where the learner is, and ends at the standing rollout', () => {
+  const l = L(S(goals(['ab-rollout'], null))); assert.ok(l && l.parts.length > 1); assert.equal(l.goal, 'ab-rollout'); assert.ok(['situp', 'plank', 'hollow-body'].includes(l.focus), l.focus)
+  const on = S(goals(['ab-rollout'], null), did('situp', 9, { value: 40, kind: 'cur' }), did('plank', 9, { value: 120, kind: 'cur' }), did('hollow-body', 9, { value: 60, kind: 'cur' })); assert.equal(L(on).focus, 'kneeling-ab-rollout')
+})

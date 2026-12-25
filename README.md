@@ -58,6 +58,8 @@ The tree is one `<canvas>` (no per-node DOM, no graph library). The render loop 
 - `core/horizon.ts` is the review date (May 31, 2027 until changed), its monthly checkpoints, and the shape every forecast has. Woodshed has a copy.
 - `core/forecast.ts` works out an expected and a stretch milestone. **Nothing of a forecast is stored**, so a missed week or a new measurement moves the route by itself. The weeks a step takes and the centimetres a week are cautious guesses of ours, not from a study; once there is about a month of readings your own rate is used.
 
+The ab wheel is a goal of its own (`ab-rollout`): a still middle, rollouts from the knees, then standing.
+
 Events: `arbor_goals` (latest wins; `flex` and `flexDays` hold the flexibility side), `lesson` (one row for one finished lesson), `range` (one reading with the tape: `m`, `side`, `cm`), `aim` (an app's review date and what it is judged by; Strong, Second Wind and Woodshed write their own), and `skill` rows that also carry the best set, how it went and any help, or the `dose` of a stretch. With no goals chosen, the older rotation in `core/coach.ts` still answers, so nothing changes until you choose.
 
 `npm test` covers the rules, and that every shared copy in the other apps is up to date. `node --experimental-strip-types tools/lesson-room.mjs` walks the whole path through Life OS, Arbor and Strong in a browser, on made-up data; `training-room.mjs`, `wind-room.mjs` and `shed-room.mjs` do the same for the two tracks, Second Wind and Woodshed.
