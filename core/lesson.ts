@@ -77,7 +77,7 @@ export function lastPractice(s: ArborState, day: string): string | undefined {
   return days[days.length - 1]
 }
 
-export interface Step { skill: Skill; stage: string; s: Standing; cleared: boolean; ready: boolean; needs: Skill[] }
+export interface Step { skill: Skill; stage: string; s: Standing; cleared: boolean; ready: boolean; needs: Skill[]; /** an easier form of something you have already done */ behind: boolean }
 export interface Course { goal: Goal; steps: Step[]; stage: Stage; stageNo: number; next: Step[]; done: boolean; cleared: number }
 
 /** Where a goal stands: every step, the stage you are in, and what is open to practise. */
@@ -88,15 +88,17 @@ export function courseOf(skills: Skill[], s: ArborState, goalId: string, day: st
   const a = analyse(skills, progress)
   const stageBy = new Map(goal.stages.flatMap((g) => g.steps.map((id) => [id, g.name] as const)))
   const order = stepsOf(goal), line = route(skills, goalId).sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id))
-  // once a harder step on this line has been met, the ones under it are behind you: they are not asked for again
+  // once something harder has been met, the easier forms under it are behind you: they are not asked for again. On this line that is everything
+  // under it; a skill off the line speaks only for its own kind of work, so a trick never ticks off a stretch
   const past = new Set<string>()
-  const mark = (id: string) => { for (const r of by.get(id)?.req ?? []) if (!past.has(r)) { past.add(r); mark(r) } }
+  const mark = (id: string, only?: Category) => { for (const r of by.get(id)?.req ?? []) { const k = by.get(r); if (k && !past.has(r) && (!only || categoryOf(k) === only)) { past.add(r); mark(r, only) } } }
   for (const k of line) if ((a.rank.get(k.id) ?? 0) >= 1) mark(k.id)
+  for (const [id, rank] of a.rank) { const k = by.get(id); if (k && rank >= 1) mark(id, categoryOf(k)) }
   const clear = (id: string) => (a.rank.get(id) ?? 0) >= 2 || past.has(id)
   const steps = line.map((skill): Step => {
     const needs = skill.req.filter((r) => !clear(r)).map((r) => by.get(r)!).filter(Boolean)
     const ready = needs.length === 0 || (a.rank.get(skill.id) ?? 0) >= 1
-    return { skill, stage: stageBy.get(skill.id) ?? '', s: standing(skill, s, day, ready), cleared: skill.id === goalId ? (a.rank.get(skill.id) ?? 0) >= 3 : clear(skill.id), ready, needs }
+    return { skill, stage: stageBy.get(skill.id) ?? '', s: standing(skill, s, day, ready), cleared: skill.id === goalId ? (a.rank.get(skill.id) ?? 0) >= 3 : clear(skill.id), ready, needs, behind: past.has(skill.id) }
   })
   const next = steps.filter((x) => !x.cleared && x.ready)
   const stageNo = Math.max(0, goal.stages.findIndex((g) => g.steps.some((id) => !steps.find((x) => x.skill.id === id)?.cleared)))
@@ -113,17 +115,22 @@ export function stuckOn(st: Standing): boolean {
 const prepFor = (c: Category): Prep => (c === 'balance' || c === 'push' ? 'wrists' : c === 'pull' || c === 'bar' ? 'shoulders' : c === 'legs' || c === 'mobility' ? 'hips' : 'trunk')
 const restFor = (s: Skill): number => (categoryOf(s) === 'mobility' ? 30 : categoryOf(s) === 'balance' ? 60 : s.unit === 'reps' && (s.t?.[2] ?? 0) >= 20 ? 60 : 90)
 
-/** What to aim for in each set: inside today's ability, so the sets look like the skill. */
-export function targetSet(skill: Skill, st: Standing, ease = 1): number | null {
+/**
+ * What to aim for in each set: one step past your best as it stands, so doing what is shown moves you on. The same again after a day you only just
+ * got there, a step less after one that did not come. After a break (`ease`), or on an easy day (`push` off), it sits well inside what you can do.
+ */
+export function targetSet(skill: Skill, st: Standing, ease = 1, push = true): number | null {
   if (!skill.unit || !skill.t) return null
-  if (!st.now && !st.best) return Math.max(1, Math.round(skill.t[0] * 0.5))
-  const lastQ = [...st.days].reverse().find((d) => d.q)?.q
-  const share = (lastQ === 'clean' ? 0.8 : lastQ === 'miss' ? 0.55 : 0.7) * ease
-  return Math.max(1, Math.round((st.now || st.best) * share))
+  const base = st.now || st.best
+  if (!base) return Math.max(1, Math.round(skill.t[0] * 0.5))
+  const q = st.days.at(-1)?.q
+  if (ease < 1 || !push) return Math.max(1, Math.round(base * (q === 'clean' ? 0.8 : q === 'miss' ? 0.55 : 0.7) * ease))
+  const step = skill.unit === 'sec' ? Math.max(1, Math.round(base * 0.1)) : 1
+  return Math.max(1, base + (q === 'miss' ? -step : q === 'shaky' ? 0 : step))
 }
 
-function partFor(kind: PartKind, skill: Skill, st: Standing, minutes: number, ease: number, why: string): Part {
-  const target = targetSet(skill, st, ease), rest = restFor(skill)
+function partFor(kind: PartKind, skill: Skill, st: Standing, minutes: number, ease: number, why: string, push = true): Part {
+  const target = targetSet(skill, st, ease, push), rest = restFor(skill)
   const work = target === null ? 40 : skill.unit === 'sec' ? target + 5 : Math.min(60, target * 3 + 5)
   const sets = Math.max(kind === 'keep' ? 1 : 2, Math.min(kind === 'practice' ? 6 : 4, Math.floor((minutes * 60 + rest) / (work + rest))))
   return { kind, skill: skill.id, minutes, sets, target, rest, why }
@@ -228,7 +235,7 @@ export function buildSkills(skills: Skill[], full: Training, ask: LessonAsk): Le
   open.sort((x, y) => (x.goalLast < y.goalLast ? -1 : x.goalLast > y.goalLast ? 1 : 0) || x.order - y.order || ((x.step.s.last ?? '') < (y.step.s.last ?? '') ? -1 : (x.step.s.last ?? '') > (y.step.s.last ?? '') ? 1 : 0))
 
   // what you have reached and not shown for a while; kept alive one at a time
-  const stale = courses.flatMap((course, order) => course.steps.filter((x) => x.s.bestRank >= 2 && (x.s.state === 'retesting' || (x.s.last && daysBetween(x.s.last, day) >= 30)) && fits(x.skill, place) && !not.has(x.skill.id) && !strongToday.has(x.skill.id) && !(STRENGTH.includes(categoryOf(x.skill)) && worked.has(categoryOf(x.skill)) && daysBetween(worked.get(categoryOf(x.skill))!.day, day) < 2) && (place === 'gym' || trainedToday || !gym.avoid.includes(categoryOf(x.skill)))).map((step) => ({ step, course, order, goalLast: '' } as Cand)))
+  const stale = courses.flatMap((course, order) => course.steps.filter((x) => !x.behind && x.s.bestRank >= 2 && (x.s.state === 'retesting' || (x.s.last && daysBetween(x.s.last, day) >= 30)) && fits(x.skill, place) && !not.has(x.skill.id) && !strongToday.has(x.skill.id) && !(STRENGTH.includes(categoryOf(x.skill)) && worked.has(categoryOf(x.skill)) && daysBetween(worked.get(categoryOf(x.skill))!.day, day) < 2) && (place === 'gym' || trainedToday || !gym.avoid.includes(categoryOf(x.skill)))).map((step) => ({ step, course, order, goalLast: '' } as Cand)))
     // the furthest you got on that goal says the most
     .sort((x, y) => y.course.steps.indexOf(y.step) - x.course.steps.indexOf(x.step) || x.order - y.order)
 
@@ -243,7 +250,7 @@ export function buildSkills(skills: Skill[], full: Training, ask: LessonAsk): Le
     const near = courses.flatMap((course, order) => (RELATED[course.goal.id] ?? []).flatMap(([id, why]) => {
       const skill = by.get(id), c = skill && categoryOf(skill)
       if (!skill || !c || !fits(skill, place) || not.has(id) || strongToday.has(id) || (place !== 'gym' && !trainedToday && gym.avoid.includes(c))) return []
-      return [{ why, c: { step: { skill, stage: course.stage.name, s: standing(skill, s, day), cleared: false, ready: true, needs: [] }, course, order, goalLast: '' } as Cand }]
+      return [{ why, c: { step: { skill, stage: course.stage.name, s: standing(skill, s, day), cleared: false, ready: true, needs: [], behind: false }, course, order, goalLast: '' } as Cand }]
     })).sort((x, y) => ((x.c.step.s.last ?? '') < (y.c.step.s.last ?? '') ? -1 : (x.c.step.s.last ?? '') > (y.c.step.s.last ?? '') ? 1 : 0) || x.c.order - y.c.order)
     if (near[0]) { main = near[0].c; light = true; const w = skipped[0]; aside = `${w ? `${SKILL_NAME(skills, w.skill)} waits. ${w.why} ` : ''}For your ${main.course.goal.name.toLowerCase()} meanwhile: ${near[0].why.charAt(0).toLowerCase()}${near[0].why.slice(1)}` }
   }
@@ -261,7 +268,7 @@ export function buildSkills(skills: Skill[], full: Training, ask: LessonAsk): Le
   const others = light ? [] : open.filter((x) => x !== main && x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c)
   const keep = !review && !light ? stale.find((x) => x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c) : undefined
   const focusMin = Math.min(minutes >= 45 ? 15 : minutes >= 30 ? 12 : minutes >= 20 ? 10 : left - testMin, left - testMin)
-  parts.push(partFor(st.days.length || st.now ? 'practice' : 'learn', k, st, focusMin, ease, whyThis(main, review, back, away))); left -= focusMin
+  parts.push(partFor(st.days.length || st.now ? 'practice' : 'learn', k, st, focusMin, ease, whyThis(main, review, back, away), !light)); left -= focusMin
   if (testMin) { parts.push({ kind: 'check', skill: k.id, minutes: testMin, sets: 1, target: st.next ?? st.best, rest: 0, why: st.next !== null ? `The next mark is ${st.next} ${k.unit}.` : 'See where it stands.' }); left -= testMin }
   const used = new Set<Category>([c])
   for (const o of others) {
@@ -274,7 +281,7 @@ export function buildSkills(skills: Skill[], full: Training, ask: LessonAsk): Le
   if (keep && left >= 3 && !used.has(categoryOf(keep.step.skill))) { const m = Math.min(4, left); parts.push(partFor('keep', keep.step.skill, keep.step.s, m, ease, keep.step.s.last ? `Last done ${daysBetween(keep.step.s.last, day)} days ago.` : 'Keep it alive.')); left -= m }
   // time nobody needs goes back to the main thing, within reason; a lesson may simply be shorter than asked
   const focusPart = parts.find((p) => p.skill === k.id && p.kind !== 'check')!
-  if (left > 0) { const more = Math.min(left, (light ? 10 : 14) - focusPart.minutes); if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why)) }
+  if (left > 0) { const more = Math.min(left, (light ? 10 : 14) - focusPart.minutes); if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why, !light)) }
   return {
     track: 'skills', goal: main.course.goal.id, stage: main.step.stage, focus: k.id, why: focusPart.why, minutes: parts.reduce((n, p) => n + p.minutes, 0), place, parts, skipped,
     ...(back ? { back: away } : {}), ...(light ? { light } : {}), ...(main.easier ? { easier: main.easier } : {}),

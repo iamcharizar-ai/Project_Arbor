@@ -4,7 +4,7 @@ import { getLive, goTo, leave, logPart, finish, useLive, entriesOf, rangesOf } f
 import { EFFORT, MEASURE_BY_ID, ROLE_NAME, newest, sidesOf } from '../../core/flex.ts'
 import { TRIES } from '../../core/lesson.ts'
 import { GOAL_BY_ID } from '../../core/goals.ts'
-import { MEASURE_NAME, STATE_MEANS, STATE_NAME, daysOf } from '../../core/mastery.ts'
+import { MEASURE_NAME, STATE_MEANS, STATE_NAME, daysOf, standing } from '../../core/mastery.ts'
 import { PREP, TEACH } from '../lib/teach.js'
 import { KIND, Stage, setsText } from './Today.jsx'
 import { Px, SkillIcon } from './Pixel.jsx'
@@ -51,6 +51,7 @@ function Practice({ part, i, log }) {
   const s = skillById(part.skill), t = TEACH[part.skill], sets = log.sets ?? []
   const first = sets.length ? sets[sets.length - 1] : part.kind === 'check' ? 0 : part.target ?? 0
   const [n, setN] = useState(first), hold = useClock(), rest = useClock()
+  const best = standing(s, coachState(useTree()), trainingDay()).now
   const isHold = s.unit === 'sec', tries = TRIES.has(s.id), full = part.kind === 'check' ? 1 : part.sets
   const add = (v) => { if (!(v > 0)) return; logPart(i, { sets: [...sets, Math.round(v)] }); if (part.rest && sets.length + 1 < full) rest.start() }
   const left = Math.ceil(part.rest - rest.sec)
@@ -66,6 +67,7 @@ function Practice({ part, i, log }) {
       {rest.on ? <div className="rest" role="timer"><b>{left}</b><span>Rest</span><button onClick={rest.stop}>Skip</button></div>
         : hold.on ? <div className="rest hold" role="timer"><b>{Math.floor(hold.sec)}</b><span>Holding{part.target && part.kind !== 'check' ? ` · aim ${part.target}` : ''}</span><button onClick={() => { const v = Math.floor(hold.sec); hold.stop(); setN(v); add(v) }}>Down</button></div>
           : <div className="set-row"><Stepper value={n} onChange={setN} label={unit(s)} /><button className="add" disabled={!(n > 0)} onClick={() => add(n)}>Log set</button>{isHold && <button className="time" onClick={hold.start}>Time it</button>}</div>}
+      {best > 0 && <p className="hint">Your best: {best} {unit(s)}. Put in what you really got, then log it.</p>}
       {tries && <div className="tries"><Stepper value={log.hit ?? 0} onChange={(v) => logPart(i, { hit: v, of: Math.max(v, log.of ?? 0) })} label="landed" /><span>of</span><Stepper value={log.of ?? 0} onChange={(v) => logPart(i, { of: v, hit: Math.min(v, log.hit ?? 0) })} label="tries" /></div>}
       {HELP.has(s.id) && <div className="tries"><Stepper value={log.help ?? 0} onChange={(v) => logPart(i, { help: v })} label="kg of help" /></div>}
     </section> : <section className="log"><header><b>What can you show today?</b></header>

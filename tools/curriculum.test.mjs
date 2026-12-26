@@ -85,7 +85,27 @@ test('two hard sessions step back once, then try again', () => {
   assert.equal(buildLesson(SKILLS, S(g, ...base, ...hard, did('lsit-compression', 2, { got: 20, q: 'clean' })), { day: D }).focus, 'tucked-lsit')
 })
 test('targets follow how it went', () => {
-  const t = (q) => targetSet(k('lsit'), standing(k('lsit'), S(did('lsit', 3, { value: 20, kind: 'cur', q })), D)); assert.ok(t('clean') > t('shaky')); assert.ok(t('shaky') > t('miss')); assert.ok(t('clean') < 20)
+  const t = (q) => targetSet(k('lsit'), standing(k('lsit'), S(did('lsit', 3, { value: 20, kind: 'cur', q })), D)); assert.deepEqual([t('clean'), t('shaky'), t('miss')], [22, 20, 18])
+})
+test('the target is one step past your best, and doing it moves the next one', () => {
+  const at = (id, ...h) => targetSet(k(id), standing(k(id), S(...h), D))
+  assert.equal(at('pushup', did('pushup', 3, { value: 12, kind: 'cur' })), 13)
+  assert.equal(at('pushup', did('pushup', 3, { value: 12, kind: 'cur' }), did('pushup', 1, { value: 13, kind: 'cur' })), 14)
+  assert.equal(at('wall-handstand', did('wall-handstand', 3, { value: 40, kind: 'cur' })), 44)
+  // an easy day does not push
+  const rest = buildLesson(SKILLS, S(goals(['full-fl'], 30), did('dead-hang', 1, { got: 20 })), { day: D }); assert.ok(rest.light)
+  for (const p of rest.parts.filter((x) => x.target)) assert.ok(p.target <= k(p.skill).t[0], p.skill)
+})
+test('an easier form is not asked for once something harder is done, on the goal or off it', () => {
+  const g = goals(['elbow-lever'], 20)
+  assert.equal(buildLesson(SKILLS, S(g), { day: D }).focus, 'assisted-pushup')
+  // diamond push-ups are no step of the elbow lever, and still say push-ups are behind you
+  const s = S(g, did('diamond-pushup', 3, { value: 12, kind: 'cur' })); assert.equal(buildLesson(SKILLS, s, { day: D }).focus, 'elbow-lever')
+  // and an easier form mastered long ago does not come back to be kept up
+  const old = S(goals(['muscle-up'], 45, 'gym'), did('assisted-pushup', 70, { value: 40, kind: 'cur' }), did('pushup', 3, { value: 40, kind: 'cur' }))
+  assert.ok(!buildLesson(SKILLS, old, { day: D }).parts.some((p) => p.skill === 'assisted-pushup'))
+  // the muscle-up itself still has to be learned
+  assert.ok(courseOf(SKILLS, S(goals(['muscle-up']), did('pullup', 2, { value: 20, kind: 'cur' })), 'muscle-up', D).steps.some((x) => x.skill.id === 'muscle-up-negative' && !x.cleared))
 })
 
 test('mastery needs evidence on separate days, and a lost skill keeps its best', () => {
