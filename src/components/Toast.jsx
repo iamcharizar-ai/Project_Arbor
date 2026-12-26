@@ -9,7 +9,7 @@ export default function Toast() {
   useEffect(() => {
     if (!toast) return
     setShown(toast)
-    const t = setTimeout(() => setShown((cur) => (cur?.id === toast.id ? null : cur)), 1800)
+    const t = setTimeout(() => setShown((cur) => (cur?.id === toast.id ? null : cur)), toast.long ? 7000 : 1800)
     return () => clearTimeout(t)
   }, [toast])
 

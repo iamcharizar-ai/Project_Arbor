@@ -44,7 +44,7 @@ The tree is one `<canvas>` (no per-node DOM, no graph library). The render loop 
 
 `core/` is the part of Arbor that other apps embed (Life OS and Strong): the skill list, the event fold, the ledger client, the pixel figures and **the coach**. `npm run core` regenerates `core/skills.ts` from the data and copies `core/` into the sibling repos.
 
-**Goals and lessons.** You choose up to three goals (`core/goals.ts`: curricula for skills and for flexibility, each a few named stages over the tree's own prerequisites). Everything else is worked out from evidence, never stored:
+**Goals and lessons.** You choose up to three goals (`core/goals.ts`: curricula for skills and for flexibility, each a few named stages over the tree's own prerequisites). When every step of a skill goal is met, the next one takes its place by itself (`handOn` in `core/forecast.ts`, run by Arbor once it has heard from the ledger); flexibility paths stay until you change them. Everything else is worked out from evidence, never stored:
 
 - `core/mastery.ts` reads a state for each skill (learning, achieved, consistent on three separate days, mastered, maintaining, due a retest) and each kind of record (reps, hold, added weight, help, landing rate, standard). A best never goes away when today's ability drops.
 - `core/lesson.ts` builds one lesson: a warm-up, the single next step, a test when it would say something, and other goals only if the time allows. It fits 10 to 45 minutes and the floor, your home kit or the gym. Pushing, pulling and legs get a day off, counted across Arbor and Strong. After two misses it goes back a step once. After two weeks away it is lighter and starts with something you had.

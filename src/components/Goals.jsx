@@ -46,7 +46,8 @@ export default function Goals({ select, back, openProgress }) {
       <ul>{[...tip.skills, ...tip.flex].map((x) => <li key={x.id}><SkillIcon id={x.id} size={1} status="unlocked" /><span><b>{GOAL_BY_ID.get(x.id).name}</b> {x.why}</span></li>)}</ul>
       <button className="quiet" disabled={taken} onClick={() => { setDraft(tip.skills.map((x) => x.id)); setBend(tip.flex.map((x) => x.id)) }}>{taken ? 'Chosen below' : 'Choose these'}</button></section>
     <h2 className="pick-h">Skills <small>up to three</small></h2>
-    <div className="pick">{GOAL_LIST.filter((g) => !isFlex(g.id)).map((g) => <Pick key={g.id} g={g} on={draft.includes(g.id)} full={draft.length >= 3} flip={toggle(setDraft, 3)} sub={met(courses.get(g.id))} />)}</div>
+    <p className="hint">When you finish one, the next takes its place.</p>
+    <div className="pick">{GOAL_LIST.filter((g) => !isFlex(g.id)).map((g) => <Pick key={g.id} g={g} on={draft.includes(g.id)} full={draft.length >= 3 || courses.get(g.id).done} flip={toggle(setDraft, 3)} sub={courses.get(g.id).done ? 'Finished. Your record stays.' : met(courses.get(g.id))} />)}</div>
     <h2 className="pick-h">Flexibility <small>up to two</small></h2>
     <div className="pick">{GOAL_LIST.filter((g) => isFlex(g.id)).map((g) => <Pick key={g.id} g={g} on={bend.includes(g.id)} full={bend.length >= 2} flip={toggle(setBend, 2)} sub={rangeLine(s, g.id, day)} />)}</div>
     {bend.length > 0 && draft.length > 0 && <div className="fit days"><p>Days a week kept for flexibility</p><div role="group" aria-label="Days a week for flexibility">{FLEX_DAYS.map((d) => <button key={d} aria-pressed={d === days} onClick={() => setDays(d)}>{d}</button>)}</div></div>}

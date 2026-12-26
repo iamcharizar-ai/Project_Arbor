@@ -11,7 +11,7 @@ import WorkoutDrawer from './components/WorkoutDrawer.jsx'
 import Toast from './components/Toast.jsx'
 import AdaptationOverlay from './components/AdaptationOverlay.jsx'
 import { Px, Wheel } from './components/Pixel.jsx'
-import { useTree, useDerived, useSync, weekStats, streakDays } from './lib/store.js'
+import { useTree, useDerived, useSync, weekStats, streakDays, handOnGoals } from './lib/store.js'
 import { useSessions } from './lib/sessions.js'
 import { begin, getLive, useLive } from './lib/live.js'
 import { buildLesson } from '../core/lesson.ts'
@@ -38,6 +38,8 @@ export default function App() {
   const tree = useTree()
   const stats = useDerived()
   const sync = useSync()
+  // a goal finished here, or by a set logged in Strong, hands its place to the next one
+  useEffect(() => { handOnGoals() }, [tree.shared, tree.progress, sync.status])
   const { active: liveWorkout } = useSessions()
   const [selected, setSelected] = useState(null)
   const [searchOpen, setSearchOpen] = useState(false)

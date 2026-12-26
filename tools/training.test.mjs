@@ -5,7 +5,7 @@ import { SKILLS, SKILL_BY_ID } from '../core/skills.ts'
 import { planFor } from '../core/coach.ts'
 import { GOAL_LIST, stepsOf } from '../core/goals.ts'
 import { FLEX_SKILLS, MEASURES, MEASURE_BY_ID, PATHS, flexDays, flexOf, foldTraining, isFlex, levelOf, newest, skillGoals } from '../core/flex.ts'
-import { asOf, routeOf, weeksFor } from '../core/forecast.ts'
+import { asOf, handOn, routeOf, weeksFor } from '../core/forecast.ts'
 import { REVIEW, aimOf, checkpoints, foldAims, gapOf, nextCheck, pace } from '../core/horizon.ts'
 import { RELATED, TIMES, buildLesson, buildSkills, comesNext, latestGain } from '../core/lesson.ts'
 import { standing } from '../core/mastery.ts'
@@ -139,4 +139,27 @@ test('more time is more rounds, up to a point, and never on a tired day', () => 
 test('the ab wheel is a goal of its own, starts where the learner is, and ends at the standing rollout', () => {
   const l = L(S(goals(['ab-rollout'], null))); assert.ok(l && l.parts.length > 1); assert.equal(l.goal, 'ab-rollout'); assert.ok(['situp', 'plank', 'hollow-body'].includes(l.focus), l.focus)
   const on = S(goals(['ab-rollout'], null), did('situp', 9, { value: 40, kind: 'cur' }), did('plank', 9, { value: 120, kind: 'cur' }), did('hollow-body', 9, { value: 60, kind: 'cur' })); assert.equal(L(on).focus, 'kneeling-ab-rollout')
+})
+
+test('a finished skill goal hands its place to the next one, and nothing else moves', () => {
+  const full = (id, ago = 3) => did(id, ago, { value: SKILL_BY_ID.get(id).t[2], kind: 'cur' })
+  const chosen = goals(['elbow-lever', 'lsit'], ['pancake'])
+  assert.equal(handOn(SKILLS, S(chosen), D), null, 'nothing finished, nothing changes')
+  assert.equal(handOn(SKILLS, S(chosen, did('elbow-lever', 3, { value: SKILL_BY_ID.get('elbow-lever').t[1], kind: 'cur' })), D), null, 'the second standard is not the end')
+  const s = S(chosen, full('elbow-lever')), next = handOn(SKILLS, s, D)
+  assert.equal(next.swaps.length, 1)
+  assert.equal(next.swaps[0].from, 'elbow-lever')
+  assert.deepEqual(next.ids, [next.swaps[0].to, 'lsit'], 'the new goal sits where the old one did')
+  assert.ok(!['elbow-lever', 'lsit'].includes(next.ids[0]) && !isFlex(next.ids[0]))
+  // it is the same choice "a good set to start with" would make, and it is stable
+  assert.equal(next.ids[0], suggest(SKILLS, S(goals([], []), full('elbow-lever')), D, 'home').skills.map((x) => x.id).filter((id) => id !== 'lsit')[0])
+  assert.deepEqual(handOn(SKILLS, s, D), next)
+  // once written, there is nothing left to do, and the flexibility path was never touched
+  const after = S(chosen, full('elbow-lever'), ev('arbor_goals', D, { ids: JSON.stringify(next.ids), minutes: 20, place: 'home' }))
+  assert.equal(handOn(SKILLS, after, D), null)
+  assert.deepEqual(flexOf(after).ids, ['pancake'])
+  // two finished at once get two different ones
+  const two = handOn(SKILLS, S(chosen, full('elbow-lever'), full('lsit')), D)
+  assert.equal(new Set(two.ids).size, 2)
+  assert.ok(two.ids.every((id) => !['elbow-lever', 'lsit'].includes(id)))
 })

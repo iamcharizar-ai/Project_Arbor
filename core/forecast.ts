@@ -121,13 +121,30 @@ const NEEDS: Record<string, string> = { handstand: 'bridge-wheel', lsit: 'pancak
  * allows, and how little it takes from the gym split, which already pushes and pulls most days.
  */
 export function suggest(skills: Skill[], s: Training, day: string, place: Place): { skills: Suggestion[]; flex: Suggestion[] } {
+  const l = ranked(skills, s, day, place).slice(0, 2)
+  const paths = [...new Set([...l.map((x) => NEEDS[x.id] ?? 'pancake'), 'pancake'])].slice(0, 2)
+  return { skills: l.map(({ id, why }) => ({ id, why })), flex: paths.map((id) => { const f = l.find((x) => (NEEDS[x.id] ?? 'pancake') === id); return { id, why: f ? `It is the range your ${GOAL_BY_ID.get(f.id)!.name.toLowerCase()} asks for.` : 'It feeds the L-sit and the press to handstand.' } }) }
+}
+
+/** Every skill goal with something left on it, the best to take on first at this place. */
+function ranked(skills: Skill[], s: Training, day: string, place: Place) {
   const w = weeksLeft(aimOf(s.aims, 'arbor'), day)
-  const l = GOAL_LIST.filter((g) => !isFlex(g.id)).flatMap((g) => {
+  return GOAL_LIST.filter((g) => !isFlex(g.id)).flatMap((g) => {
     const c = courseOf(skills, s, g.id, day)!, todo = c.steps.filter((x) => !x.cleared); if (!todo.length) return []
     const need = todo.reduce((n, x) => n + rest(x), 0), can = todo.filter((x) => fits(x.skill, place)).length / todo.length, gym = todo.filter((x) => ['push', 'pull', 'legs'].includes(categoryOf(x.skill))).length / todo.length, part = Math.min(1, (w || 20) / need)
     const why = [can === 1 ? 'All of it can be done where you practise' : `${Math.round(can * 100)}% of it can be done where you practise`, c.cleared ? `${c.cleared} of ${c.steps.length} steps are behind you` : '', gym < 0.35 ? 'it leaves the gym split alone' : ''].filter(Boolean)
     return [{ id: g.id, why: why.join(', ') + '.', score: (skillGoals(s).includes(g.id) ? 0.8 : 0) + 2 * can + 1.2 * part + 0.8 * (c.cleared / c.steps.length) - gym }]
-  }).sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, 2)
-  const paths = [...new Set([...l.map((x) => NEEDS[x.id] ?? 'pancake'), 'pancake'])].slice(0, 2)
-  return { skills: l.map(({ id, why }) => ({ id, why })), flex: paths.map((id) => { const f = l.find((x) => (NEEDS[x.id] ?? 'pancake') === id); return { id, why: f ? `It is the range your ${GOAL_BY_ID.get(f.id)!.name.toLowerCase()} asks for.` : 'It feeds the L-sit and the press to handstand.' } }) }
+  }).sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1))
+}
+
+/**
+ * A finished skill goal hands its place to the next one not yet chosen, in the order "a good set to start with" would take them. Null when there is
+ * nothing to change. Flexibility paths stay as they are: range is kept, not finished.
+ */
+export function handOn(skills: Skill[], s: Training, day: string): { ids: string[]; swaps: { from: string; to: string }[] } | null {
+  const own = skillGoals(s), done = own.filter((id) => courseOf(skills, s, id, day)!.done)
+  if (!done.length) return null
+  const next = ranked(skills, s, day, s.goals?.place ?? 'home').filter((x) => !own.includes(x.id))
+  const swaps = done.slice(0, next.length).map((from, i) => ({ from, to: next[i].id }))
+  return swaps.length ? { ids: own.map((id) => swaps.find((x) => x.from === id)?.to ?? id), swaps } : null
 }

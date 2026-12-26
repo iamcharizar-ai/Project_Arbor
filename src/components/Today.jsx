@@ -91,7 +91,7 @@ export default function Today({ openLesson, openGoals, openProgress, select, bro
       <Stage id={done.focus || 'handstand'} />
       <small className="over">{done.minutes} {done.minutes === 1 ? 'minute' : 'minutes'} today</small>
       <h1>Practice done</h1>
-      <p className="lead">Next time: {comesNext(SKILLS, s, done.goal, day) || 'pick up where you left off'}.</p>
+      <p className="lead">Next time: {comesNext(SKILLS, s, own.includes(done.goal) || flex.ids.includes(done.goal) ? done.goal : own[0], day) || 'pick up where you left off'}.</p>
       {lesson && <button className="quiet" onClick={() => setAgain(true)}>Practise something else</button>}
     </> : lesson ? <>
       <Stage id={lesson.focus} />

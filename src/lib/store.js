@@ -6,6 +6,9 @@ import { planFor } from '../../core/coach.ts'
 import { asArbor, canonicalId, emptyArbor } from '../../core/model.ts'
 import { RANGE_EVENT, TRAINING_EVENTS, foldTraining } from '../../core/flex.ts'
 import { AIM_EVENT, aimRow } from '../../core/horizon.ts'
+import { handOn } from '../../core/forecast.ts'
+import { GOAL_BY_ID } from '../../core/goals.ts'
+import { flexOf } from '../../core/flex.ts'
 
 // Local-first store. Progress + the PR log live in localStorage so the app
 // works offline. When the shared ledger is configured (VITE_SUPABASE_*), every
@@ -363,6 +366,15 @@ export const todayPlan = (tree, day) => planFor(SKILLS, coachState(tree), day)
 /** What you are working towards, for every app. */
 export function setGoals(ids, minutes, place, flex = [], flexDays = 2) {
   send('arbor_goals', { ids: JSON.stringify(ids.slice(0, 3)), minutes, place, flex: JSON.stringify(flex.slice(0, 2)), flexDays })
+}
+/** A finished skill goal makes room for the next one. It waits for the ledger, so a choice made on another device is never written over. */
+export function handOnGoals() {
+  if (sync.status !== 'live' && sync.status !== 'off') return
+  const s = coachState(state), next = handOn(SKILLS, s, trainingDay())
+  if (!next) return
+  const flex = flexOf(s), name = (id) => GOAL_BY_ID.get(id).name
+  setGoals(next.ids, s.goals.minutes, s.goals.place, flex.ids, flex.days)
+  pushToast({ id: Date.now(), up: true, status: 'mastered', long: true, msg: next.swaps.map((x) => `${name(x.from)} finished. Next: ${name(x.to)}.`).join(' ') })
 }
 function send(type, payload, day = trainingDay()) {
   state = { ...state, shared: foldTraining(state.shared, [ledger.emit(type, payload, day)]) }
