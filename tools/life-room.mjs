@@ -13,7 +13,7 @@ await withApps(['lifeos', 'woodshed'], { today: T, seed }, async ({ device, url,
   process.env.VITE_WOODSHED_URL = url.woodshed
   const a = await device(), p = a.page; await p.goto(url.lifeos); await p.locator('.arbor-lesson').waitFor({ timeout: 25000 }); await p.waitForTimeout(900)
   if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/day.png` })
-  const top = (s) => p.locator(s).first().evaluate((e) => e.getBoundingClientRect().top); assert.ok(await top('.today-title') < 230, 'today starts the page'); assert.ok(await top('.arbor-lesson') < await top('.cond'), 'the list comes before the readings'); step('the day comes first')
+  const top = (s) => p.locator(s).first().evaluate((e) => e.getBoundingClientRect().top); assert.ok(await top('.today-title') < 230, `today starts the page (${await top('.today-title')})`); assert.ok(await top('.arbor-lesson') < await top('.cond'), 'the list comes before the readings'); step('the day comes first')
   // offline: ticks hold, are said to be waiting, and survive a reload
   a.cut = true; await p.getByRole('button', { name: /Bath/ }).first().click(); await p.getByRole('button', { name: /LeetCode/ }).first().click(); await p.locator('.sync-say').waitFor(); assert.match(await p.locator('.sync-say').textContent(), /[1-9] to send/)
   await p.reload(); await p.locator('.today-title').waitFor(); await p.waitForTimeout(700); assert.match(await p.locator('.day-track').getAttribute('aria-valuenow'), /^2$/); assert.equal(of('tick').length, 0); step('two ticks offline: said to be waiting, still there after a reload')
