@@ -5,7 +5,7 @@ import { EFFORT, MEASURE_BY_ID, ROLE_NAME, newest, sidesOf } from '../../core/fl
 import { TRIES } from '../../core/lesson.ts'
 import { GOAL_BY_ID } from '../../core/goals.ts'
 import { MEASURE_NAME, STATE_MEANS, STATE_NAME, daysOf, standing } from '../../core/mastery.ts'
-import { PREP, TEACH } from '../lib/teach.js'
+import { PREP, TEACH, wayOf } from '../lib/teach.js'
 import { KIND, Stage, setsText } from './Today.jsx'
 import { Px, SkillIcon } from './Pixel.jsx'
 
@@ -35,12 +35,19 @@ export function Stepper({ value, onChange, label, min = 0 }) {
     <button aria-label={`More, ${label}`} onClick={() => onChange(value + 1)}>+</button></div>
 }
 
+/** Before the first rep: how to start and where the hands go. Always on the screen, never folded away. `drill`: it says for itself how it starts at this level. */
+export function Setup({ id, best, drill }) {
+  const t = TEACH[id], { hands, harder } = wayOf(id, best)
+  if (!t || (drill && !hands)) return null
+  return <dl className="setup">{!drill && <><dt>Start</dt><dd>{t.setup}</dd></>}{hands && <><dt>Hands</dt><dd>{hands}</dd></>}{harder && <><dt>Harder</dt><dd>{harder}</dd></>}</dl>
+}
+
 export function How({ id, open, dose }) {
   const t = TEACH[id]
   if (!t) return null
   return <details className="how" open={open}><summary>How to do it</summary>
     <p>{t.what}</p>
-    <h4>Set up</h4><p>{t.setup}</p>
+    {dose && <><h4>Set up</h4><p>{t.setup}</p></>}
     <h4>If this happens</h4><dl>{t.fix.map(([a, b]) => <React.Fragment key={a}><dt>{a}</dt><dd>{b}</dd></React.Fragment>)}</dl>
     {!dose && <><h4>Easier today</h4><p>{t.easier}</p></>}
     <h4>What counts</h4><p>{dose ? 'Turning up, and breathing. The time is only the dose: the tape measure says what changed.' : t.counts}</p>
@@ -61,6 +68,7 @@ function Practice({ part, i, log }) {
     <small className="over">{KIND[part.kind]} · {part.minutes} min</small>
     <h1>{s.name}</h1>
     <p className="lead">{part.kind === 'check' ? `${part.why} One good try, rested.` : part.why}</p>
+    <Setup id={s.id} best={best} />
     {t && <ol className="cues">{t.do.map((x) => <li key={x}>{x}</li>)}</ol>}
     {s.unit ? <section className="log">
       <header><b>{part.kind === 'check' ? 'Your best try' : setsText(part)}</b><span className="done-sets">{sets.map((v, k) => <button key={k} aria-label={`Take back set ${k + 1}: ${v}`} title="Tap to take back" onClick={() => logPart(i, { sets: sets.filter((_, q) => q !== k) })}>{v}</button>)}{Array.from({ length: Math.max(0, full - sets.length) }, (_, k) => <i key={k} />)}</span></header>
@@ -93,6 +101,7 @@ function Stretch({ part, i, log }) {
     <small className="over">{ROLE_NAME[part.role]} · {part.minutes} min</small>
     <h1>{s.name}</h1>
     <p className="lead">{part.how}</p>
+    <Setup id={s.id} drill />
     <p className="effort">{part.role === 'strong' ? 'Slow and even. Stop two short of the last one you could do.' : EFFORT}</p>
     <section className="log">
       <header><b>{setsText(part)}</b><span className="done-sets">{sets.map((v, k) => <button key={k} aria-label={`Take back round ${k + 1}`} title="Tap to take back" onClick={() => logPart(i, { sets: sets.filter((_, q) => q !== k) })}>✓</button>)}{Array.from({ length: Math.max(0, full - sets.length) }, (_, k) => <i key={k} />)}</span></header>

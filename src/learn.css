@@ -88,6 +88,7 @@
 .steps { flex: 1; display: flex; gap: 4px; list-style: none; } .steps li { flex: 1; } .steps button { width: 100%; height: 44px; display: grid; align-items: center; } .steps button::before { content: ''; height: 8px; background: var(--panel-2); } .steps .ok::before { background: #6f9c39; } .steps .at::before { background: var(--text); }
 .runner-body { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 560px; margin: 0 auto; padding: 0 18px 24px; overscroll-behavior: contain; }
 .runner-foot { flex: none; display: flex; gap: 8px; align-items: center; max-width: 560px; width: 100%; margin: 0 auto; padding: 0 14px max(16px, env(safe-area-inset-bottom)); } .runner-foot .go { margin: 10px 3px 6px; }
+.setup { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; padding: 10px 12px; background: var(--panel); font-size: 15px; line-height: 1.4; } .setup dt { color: var(--gold); font-weight: 700; } .setup dd { margin: 0; }
 .cues { margin: 14px 0; padding: 0; list-style: none; counter-reset: c; } .cues li { counter-increment: c; display: flex; gap: 12px; padding: 7px 0; font-size: 17px; line-height: 1.35; } .cues li::before { content: counter(c); font: 700 19px/1.25 var(--read); color: var(--gold); width: 14px; flex: none; }
 .log { background: var(--panel); padding: 12px 14px 14px; margin: 14px -4px 0; }
 .log header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; } .log header b { font: 700 20px/1.2 var(--read); }

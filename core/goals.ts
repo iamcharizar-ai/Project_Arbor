@@ -95,8 +95,16 @@ export const GOAL_LIST: Goal[] = [
 ]
 export const GOAL_BY_ID: Map<string, Goal> = new Map(GOAL_LIST.map((g) => [g.id, g]))
 export const stepsOf = (g: Goal): string[] => g.stages.flatMap((s) => s.steps)
+/**
+ * The same movement the easier way round, done before a step that has not been met at all: `reps` of it, or `enough` of the step itself, and it is over.
+ * It is not a step of its own on the path, so somebody who can already do the harder one is never sent back to it.
+ */
+export interface LeadIn { skill: string; reps: number; enough: number; why: string }
+export const LEAD_IN: Record<string, LeadIn> = {
+  pullup: { skill: 'chin-up', reps: 5, enough: 3, why: 'Palms facing you is the easier way round. Five clean ones, then you turn your hands and it is pull-ups.' },
+}
 /** Every step a curriculum teaches. */
-export const TAUGHT: Set<string> = new Set(GOAL_LIST.flatMap(stepsOf))
+export const TAUGHT: Set<string> = new Set([...GOAL_LIST.flatMap(stepsOf), ...Object.values(LEAD_IN).map((l) => l.skill)])
 
 // ── where it can be done ────────────────────────────────────────────────────
 const RANK: Record<Place, number> = { floor: 0, home: 1, gym: 2 }

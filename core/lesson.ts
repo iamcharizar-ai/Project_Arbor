@@ -1,7 +1,7 @@
 // Builds one lesson: the single next thing to practise towards what you chose, what gets you ready for it, and only as much
 // round it as the time allows. Pure and repeatable: the same evidence, day, time and place give the same lesson in every app.
 import { analyse, route } from './coach.ts'
-import { GOAL_BY_ID, fits, placeOf, stepsOf, type Goal, type Stage } from './goals.ts'
+import { GOAL_BY_ID, LEAD_IN, fits, placeOf, stepsOf, type Goal, type Stage } from './goals.ts'
 import { daysBetween, effective, recordsOf, standing, type Standing } from './mastery.ts'
 import { categoryOf, type Category } from './meta.ts'
 import type { ArborState, DayPlan, Place, Skill } from './model.ts'
@@ -77,7 +77,7 @@ export function lastPractice(s: ArborState, day: string): string | undefined {
   return days[days.length - 1]
 }
 
-export interface Step { skill: Skill; stage: string; s: Standing; cleared: boolean; ready: boolean; needs: Skill[]; /** an easier form of something you have already done */ behind: boolean }
+export interface Step { skill: Skill; stage: string; s: Standing; cleared: boolean; ready: boolean; needs: Skill[]; /** an easier form of something you have already done */ behind: boolean; /** the easier way round, standing in for the step it leads to: why */ lead?: string }
 export interface Course { goal: Goal; steps: Step[]; stage: Stage; stageNo: number; next: Step[]; done: boolean; cleared: number }
 
 /** Where a goal stands: every step, the stage you are in, and what is open to practise. */
@@ -100,7 +100,13 @@ export function courseOf(skills: Skill[], s: ArborState, goalId: string, day: st
     const ready = needs.length === 0 || (a.rank.get(skill.id) ?? 0) >= 1
     return { skill, stage: stageBy.get(skill.id) ?? '', s: standing(skill, s, day, ready), cleared: skill.id === goalId ? (a.rank.get(skill.id) ?? 0) >= 3 : clear(skill.id), ready, needs, behind: past.has(skill.id) }
   })
-  const next = steps.filter((x) => !x.cleared && x.ready)
+  // a step with an easier way round begins with that, until either is there
+  const next = steps.filter((x) => !x.cleared && x.ready).map((x): Step => {
+    const l = LEAD_IN[x.skill.id], easy = l && by.get(l.skill)
+    if (!l || !easy || x.s.best >= l.enough) return x
+    const st = standing(easy, s, day)
+    return st.best >= l.reps ? x : { skill: easy, stage: x.stage, s: st, cleared: false, ready: true, needs: [], behind: false, lead: l.why }
+  })
   const stageNo = Math.max(0, goal.stages.findIndex((g) => g.steps.some((id) => !steps.find((x) => x.skill.id === id)?.cleared)))
   const done = steps.every((x) => x.cleared)
   return { goal, steps, stage: goal.stages[done ? goal.stages.length - 1 : stageNo], stageNo: done ? goal.stages.length - 1 : stageNo, next, done, cleared: steps.filter((x) => x.cleared).length }
@@ -294,6 +300,7 @@ export function buildSkills(skills: Skill[], full: Training, ask: LessonAsk): Le
     if (isBack && !isReview) return `${gone} days away, so today is lighter.`
     if (isReview) return isBack ? `${gone} days away. See what stayed before adding anything.` : 'You had this. See where it stands now.'
     const up = m.course.steps.filter((x) => !x.cleared && x.skill.req.includes(m.step.skill.id))[0]
+    if (m.step.lead) return m.step.lead
     if (m.step.skill.id === m.course.goal.id) return `This is the ${g} itself.`
     if (up) return `${up.skill.name} opens after this.`
     return `A step towards ${g}.`

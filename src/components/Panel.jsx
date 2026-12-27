@@ -3,7 +3,7 @@ import { useTree, statusOf, valueOf, setValue, tickNext, rec, skillById, STATUS_
 import { coachState, trainingDay } from '../lib/store.js'
 import { MEASURE_NAME, STATE_MEANS, STATE_NAME, recordsOf, standing } from '../../core/mastery.ts'
 import { TAUGHT, kitOf } from '../../core/goals.ts'
-import { How } from './Lesson.jsx'
+import { How, Setup } from './Lesson.jsx'
 import { Px, SkillIcon } from './Pixel.jsx'
 
 const TIER_NAMES = ['First', 'Second', 'Full']
@@ -134,6 +134,7 @@ export default function Panel({ skill, onClose, onFocus }) {
 
       {recs.length > 0 && <div className="panel-recs"><h3>Records</h3>{recs.map((x) => <p key={x.measure}><b>{x.text}</b><span>{MEASURE_NAME[x.measure]}</span><small>{x.day}{x.from === 'strong' ? ' · Strong' : ''}</small></p>)}</div>}
       {log.length > 0 && <div className="panel-recs"><h3>Practice</h3>{log.map((d) => <p key={d.day}><b>{d.got !== undefined ? `${d.got} ${skill.unit ?? 'tier'}` : d.of ? `${d.hit} of ${d.of}` : 'Practised'}</b><span>{d.q === 'clean' ? 'Clean' : d.q === 'shaky' ? 'Shaky' : d.q === 'miss' ? 'Not that day' : ''}</span><small>{d.day}{d.from === 'strong' ? ' · Strong' : ''}</small></p>)}</div>}
+      <Setup id={skill.id} />
       <How id={skill.id} open />
       {!TAUGHT.has(skill.id) && <p className="panel-note">No lesson is written for this one. It is on the tree to track, and the coach will not give it to you.</p>}
       {skill.note && <p className="panel-note">{skill.note}</p>}

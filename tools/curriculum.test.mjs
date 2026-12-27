@@ -155,7 +155,22 @@ test('an older device copy loses nothing, and no goals keeps the old rotation', 
   assert.deepEqual(planFor(SKILLS, s, D).plan, planFor(SKILLS, { ...s, goals: null }, D).plan)
   const g = planFor(SKILLS, S(goals(['lsit'], 10)), D); assert.deepEqual(g.plan.morning, ['situp']); assert.equal(g.frozen, false)
 })
-import { TEACH, PREP } from '../src/lib/teach.js'
+import { TEACH, PREP, HANDS, HARDER, wayOf } from '../src/lib/teach.js'
+import { LEAD_IN } from '../core/goals.ts'
+test('every step done on the hands or from a bar says one exact way to place them', () => {
+  const none = new Set(['single-leg-balance'])
+  for (const id of TAUGHT) if (['push', 'pull', 'balance', 'bar'].includes(categoryOf(k(id))) && !none.has(id)) assert.ok(HANDS[id], `${id}: where do the hands go?`)
+  for (const [id, t] of Object.entries(HANDS)) { assert.ok(TEACH[id], id); assert.match(t, /palm|finger|knuckle|forearm/i, id); assert.ok(!/\b(inwards?|outwards?|out|forwards?|backwards?|ahead) or \b/.test(t), `${id} leaves the choice open`) }
+  assert.match(HANDS['elbow-lever'], /out to the sides/); assert.match(HANDS['chin-up'], /facing you/); assert.match(HANDS.pullup, /facing away/)
+  for (const [id, [at]] of Object.entries(HARDER)) { assert.ok(TEACH[id] && k(id).t[2] >= at, id); assert.equal(wayOf(id, at - 1).harder, undefined); assert.ok(wayOf(id, at).harder) }
+})
+test('chin-ups come before the first pull-ups, and never after them', () => {
+  const base = [goals(['muscle-up'], 20, 'gym'), did('dead-hang', 9, { value: 60, kind: 'cur' }), did('active-hang', 9, { value: 60, kind: 'cur' }), did('scapula-pullup', 9, { value: 15, kind: 'cur' })], next = (...l) => courseOf(SKILLS, S(...base, ...l), 'muscle-up', D).next.map((x) => x.skill.id), helped = did('assisted-pullup', 9, { value: 15, kind: 'cur' })
+  assert.ok(!next().includes('chin-up'), 'the band first'); assert.ok(next(helped).includes('chin-up') && !next(helped).includes('pullup'))
+  assert.ok(next(helped, did('chin-up', 3, { value: 4, kind: 'cur' })).includes('chin-up')); const turned = next(helped, did('chin-up', 3, { value: 5, kind: 'cur' })); assert.ok(turned.includes('pullup') && !turned.includes('chin-up'))
+  for (const n of [3, 8]) assert.ok(!next(helped, did('pullup', 3, { value: n, kind: 'cur' })).includes('chin-up'), `${n} pull-ups already`); assert.ok(!next(did('pullup', 3, { value: 8, kind: 'cur' })).includes('chin-up'))
+  const l = buildLesson(SKILLS, S(...base, helped, did('pushup', 1, { value: 40, kind: 'cur' })), { day: D, minutes: 45, place: 'gym' }); assert.ok(l.parts.some((p) => p.skill === 'chin-up')); assert.ok(!l.parts.some((p) => p.skill === 'pullup')); for (const x of Object.values(LEAD_IN)) assert.ok(x.why.length > 20)
+})
 test('every taught step has a whole lesson', () => {
   const all = new Set([...TAUGHT, ...FLEX_SKILLS, ...Object.values(RELATED).flat().map(([id]) => id)])
   for (const id of all) { const t = TEACH[id]; assert.ok(t, id); assert.equal(t.do.length, 3, id); assert.equal(t.fix.length, 2, id); for (const f of ['what', 'setup', 'easier', 'counts', 'stop']) assert.ok(t[f]?.length > 8, `${id} ${f}`) }
