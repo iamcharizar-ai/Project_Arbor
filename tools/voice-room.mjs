@@ -36,6 +36,20 @@ const cases = {
       if (SHOT) await p.screenshot({ path: `${SHOT}/voice-${name}.png` }); assert.deepEqual(a.errors, []); step(`${name}: the card says so`)
     })
   },
+  async water() {
+    // seven nights to bed at 23:00, up at 07:00: done by 22:00. One bottle in the morning, and now it is two
+    const nights = Array.from({ length: 7 }, (_, n) => row('vitals', { sleepScore: 85, sleepMin: 450, bed: `${back(n + 1)}T23:00`, wake: `${back(n)}T07:00` }, back(n), '02')), last = new Date(`${T}T08:30:00`).toISOString()
+    await withApps(['lifeos'], { today: T, seed: [...seed, ...nights, begin, { ...row('vitals', { waterMl: 500 }, T), at: last }] }, async ({ device, url, rows }) => {
+      const a = await device({ clock: `${T}T14:00:00` }), p = a.page, tile = p.locator('.tile-water'), say = p.locator('div.voice .voice-say'); let ml = 500, n = 0
+      await p.route(/\/api\/water$/, async (r) => { ml += r.request().postDataJSON().ml; const at = await p.evaluate(() => new Date().toISOString()); rows.push({ id: `w${++n}`, device: 'fixture', type: 'vitals', day: T, at, inserted_at: at, payload: { waterMl: ml } }); return r.fulfill({ json: { ok: true, waterMl: ml } }) })
+      await p.goto(url.lifeos); await p.locator('div.voice').first().waitFor({ timeout: 25000 }); await tile.getByText('0.5 L of 4 L · 1 L behind').waitFor({ timeout: 8000 })
+      let seen = false; for (let i = 0; i < 12 && !seen; i++) { seen = /Water: 1 L behind\. Drink one now\./.test(await say.innerText()); if (!seen) await say.click() } assert.ok(seen, 'the voice says it'); await p.waitForTimeout(900); if (SHOT) await p.screenshot({ path: `${SHOT}/water-behind.png` })
+      assert.match(await p.locator('.voice-go').innerText(), /Water/i); step('one bottle by two in the afternoon: a litre behind, on the bar and from the voice')
+      const drink = async (what) => { await tile.locator('.vital-body').click(); const w = p.getByRole('dialog', { name: 'Water' }); await w.waitFor(); const note = await w.locator('.log-note').innerText().catch(() => ''); if (SHOT && what) { await p.waitForTimeout(500); await p.screenshot({ path: `${SHOT}/water-window.png` }) } await w.getByRole('button', { name: '1 L', exact: true }).click(); await w.getByRole('button', { name: /^Log/ }).click(); await w.waitFor({ state: 'detached' }); return note }
+      assert.equal(await drink(true), '1 L behind. One now, then one every 1 h 20 min, to finish by 22:00.'); await tile.getByText('1.5 L of 4 L · next by 15:35').waitFor({ timeout: 8000 }); assert.match(await p.locator('.voice-say, .voice-pop').allInnerTexts().then((l) => l.join(' ')), /1\.5 L: on pace\.\s+Next by 15:35\./); if (SHOT) await p.screenshot({ path: `${SHOT}/water-drunk.png` }); step('a litre logged: answered, and the next one is timed from it')
+      await drink(); await tile.getByText(/2\.5 L of 4 L/).waitFor(); await drink(); await tile.getByText(/3\.5 L of 4 L/).waitFor(); await drink(); await tile.getByText(/Goal reached/).waitFor(); step('and done is done'); assert.deepEqual(a.errors, [])
+    })
+  },
   async midnight() {
     await withApps(['lifeos'], { today: T, seed }, async ({ device, url }) => {
       const a = await device({ clock: `${T}T00:40:00` }), p = a.page; await p.goto(url.lifeos); await p.locator('div.voice.is-night').waitFor({ timeout: 25000 }); await p.waitForTimeout(1200); assert.match(await p.locator('.voice-say').innerText(), /^00:40/); assert.equal(await p.locator('.voice-go').count(), 0)
