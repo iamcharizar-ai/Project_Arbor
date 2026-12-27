@@ -6,6 +6,8 @@ import { TRIES } from '../../core/lesson.ts'
 import { GOAL_BY_ID } from '../../core/goals.ts'
 import { MEASURE_NAME, STATE_MEANS, STATE_NAME, daysOf, standing } from '../../core/mastery.ts'
 import { PREP, TEACH, wayOf } from '../lib/teach.js'
+import { LEADS, cueAt, heardFrom, hush, setLead, setSound, setStop, settings, sound, wake } from '../lib/caller.js'
+import { askMic, canListen, listen } from '../lib/listen.js'
 import { KIND, Stage, setsText } from './Today.jsx'
 import { Px, SkillIcon } from './Pixel.jsx'
 
@@ -26,13 +28,26 @@ function useWakeLock() {
 function useClock() {
   const [from, setFrom] = useState(null), [, tick] = useState(0)
   useEffect(() => { if (from === null) return undefined; const t = setInterval(() => tick((n) => n + 1), 200); return () => clearInterval(t) }, [from])
-  return { on: from !== null, sec: from === null ? 0 : (Date.now() - from) / 1000, start: () => setFrom(Date.now()), stop: () => setFrom(null) }
+  return { on: from !== null, sec: from === null ? 0 : (Date.now() - from) / 1000, start: () => setFrom(Date.now()), stop: () => setFrom(null), since: (t) => setFrom(t) }
+}
+/** A hold with a count-in: `sec` is below nought until it begins. Every new second is called out (lib/caller.js). */
+function useCalled(target, down) {
+  const c = useClock(), [lead, setLeadIn] = useState(0), sec = c.sec - lead, n = c.on ? Math.floor(sec) : null, told = useRef(null)
+  useEffect(() => { if (n === null) { told.current = null; return } if (told.current === n) return; told.current = n; sound(cueAt(n, target, down)) }, [n])
+  useEffect(() => hush, [])
+  return { on: c.on, sec, ready: c.on && sec < 0, start: (wait) => { wake(); setLeadIn(wait); c.start(); if (wait >= 5) sound({ say: 'Get ready', beep: 'low' }) }, stop: () => { c.stop(); hush() } }
+}
+/** The count-in, and whether it speaks. Kept on this device. */
+function CallerSettings() {
+  const [said, say] = useState(''), [, again] = useState(0), { lead, sound: on, stop } = settings(), draw = () => again((x) => x + 1)
+  const flip = async () => { if (stop) { setStop(false); say('') } else if (await askMic()) { setStop(true); say('Say it loudly, once. It listens only while a set is timed. Your browser turns the sound into words, and may use Google’s servers for it.') } else say('The microphone is not allowed here. Allow it for this site in your browser, then try again.'); draw() }
+  return <div className="caller"><button onClick={() => { setLead(LEADS[(LEADS.indexOf(lead) + 1) % LEADS.length]); draw() }}>Count-in {lead} s</button><button aria-pressed={on} onClick={() => { setSound(!on); draw() }}>{on ? 'Counts out loud' : 'Silent'}</button>{canListen() && <button aria-pressed={stop} onClick={() => void flip()}>{stop ? 'Say “stop”: on' : 'Say “stop”: off'}</button>}{said && <p role="status">{said}</p>}</div>
 }
 
-export function Stepper({ value, onChange, label, min = 0 }) {
+export function Stepper({ value, onChange, label, min = 0, max = 9999 }) {
   return <div className="stepr"><button aria-label={`Less, ${label}`} onClick={() => onChange(Math.max(min, value - 1))}>−</button>
-    <label><input inputMode="numeric" aria-label={label} value={value} onChange={(e) => onChange(Math.min(9999, Number(e.target.value.replace(/\D/g, '')) || 0))} onFocus={(e) => e.target.select()} /><small>{label}</small></label>
-    <button aria-label={`More, ${label}`} onClick={() => onChange(value + 1)}>+</button></div>
+    <label><input inputMode="numeric" aria-label={label} value={value} onChange={(e) => onChange(Math.min(max, Number(e.target.value.replace(/\D/g, '')) || 0))} onFocus={(e) => e.target.select()} /><small>{label}</small></label>
+    <button aria-label={`More, ${label}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}>+</button></div>
 }
 
 /** Before the first rep: how to start and where the hands go. Always on the screen, never folded away. `drill`: it says for itself how it starts at this level. */
@@ -57,12 +72,24 @@ export function How({ id, open, dose }) {
 function Practice({ part, i, log }) {
   const s = skillById(part.skill), t = TEACH[part.skill], sets = log.sets ?? []
   const first = sets.length ? sets[sets.length - 1] : part.kind === 'check' ? 0 : part.target ?? 0
-  const [n, setN] = useState(first), hold = useClock(), rest = useClock()
+  const [n, setN] = useState(first), aim = part.kind !== 'check' ? part.target : null, hold = useCalled(aim, false), rest = useClock(), [stopped, setStopped] = useState(null)
   const best = standing(s, coachState(useTree()), trainingDay()).now
   const isHold = s.unit === 'sec', tries = TRIES.has(s.id), full = part.kind === 'check' ? 1 : part.sets
-  const add = (v) => { if (!(v > 0)) return; logPart(i, { sets: [...sets, Math.round(v)] }); if (part.rest && sets.length + 1 < full) rest.start() }
+  const add = (v) => { if (!(v > 0)) return; logPart(i, { sets: [...sets, Math.round(v)] })
+    // the rest began when you came down, not when it was logged
+    if (part.rest && sets.length + 1 < full) { if (stopped) rest.since(stopped.at); else rest.start() }
+    setStopped(null) }
+  // a tap asks which number was heard last; "stop" is logged as it is heard, said back, and can be put right in the same place
+  const down = (heard) => { const sec = hold.sec, v = Math.floor(sec); hold.stop(); if (v < 1) return; navigator.vibrate?.(60); setN(v); setStopped({ sec, at: Date.now(), ask: true, logged: heard })
+    if (heard) { logPart(i, { sets: [...sets, v] }); if (part.rest && sets.length + 1 < full) rest.start(); sound({ say: `${v} seconds`, beep: 'goal' }) } }
+  const pick = (v) => { if (Date.now() - stopped.at < 400) return; if (stopped.logged) { logPart(i, { sets: [...sets.slice(0, -1), v] }); setStopped(null) } else add(v) }
+  const latest = useRef(down), [deaf, setDeaf] = useState(false), ears = hold.on && !hold.ready && settings().stop; latest.current = down
+  useEffect(() => { if (!ears) return undefined; setDeaf(false); return listen(() => latest.current(true), () => setDeaf(true)) }, [ears])
+  useEffect(() => { if (!stopped?.logged) return undefined; const t = setTimeout(() => setStopped(null), 10_000); return () => clearTimeout(t) }, [stopped])
+  // nobody came to stop it
+  useEffect(() => { if (hold.on && hold.sec > Math.max(180, (aim ?? 0) * 3)) down(false) }, [hold.sec, hold.on])
   const left = Math.ceil(part.rest - rest.sec)
-  useEffect(() => { if (rest.on && left <= 0) { rest.stop(); navigator.vibrate?.(120) } }, [left, rest.on])
+  useEffect(() => { if (rest.on && left <= 0) { rest.stop(); navigator.vibrate?.(120); sound({ say: 'Next set', beep: 'low' }) } }, [left, rest.on])
   return <>
     <Stage id={s.id} small />
     <small className="over">{KIND[part.kind]} · {part.minutes} min</small>
@@ -73,8 +100,14 @@ function Practice({ part, i, log }) {
     {s.unit ? <section className="log">
       <header><b>{part.kind === 'check' ? 'Your best try' : setsText(part)}</b><span className="done-sets">{sets.map((v, k) => <button key={k} aria-label={`Take back set ${k + 1}: ${v}`} title="Tap to take back" onClick={() => logPart(i, { sets: sets.filter((_, q) => q !== k) })}>{v}</button>)}{Array.from({ length: Math.max(0, full - sets.length) }, (_, k) => <i key={k} />)}</span></header>
       {rest.on ? <div className="rest" role="timer"><b>{left}</b><span>Rest</span><button onClick={rest.stop}>Skip</button></div>
-        : hold.on ? <div className="rest hold" role="timer"><b>{Math.floor(hold.sec)}</b><span>Holding{part.target && part.kind !== 'check' ? ` · aim ${part.target}` : ''}</span><button onClick={() => { const v = Math.floor(hold.sec); hold.stop(); setN(v); add(v) }}>Down</button></div>
-          : <div className="set-row"><Stepper value={n} onChange={setN} label={unit(s)} /><button className="add" disabled={!(n > 0)} onClick={() => add(n)}>Log set</button>{isHold && <button className="time" onClick={hold.start}>Time it</button>}</div>}
+        : <>
+          {isHold && !stopped && <button className="time-me" onClick={() => hold.start(settings().lead)}>Time my set</button>}
+          <div className="set-row"><Stepper value={n} onChange={setN} label={unit(s)} max={stopped ? Math.floor(stopped.sec) : undefined} /><button className={`add ${isHold ? 'second' : ''}`} disabled={!(n > 0)} onClick={() => add(n)}>Log set</button></div>
+          {isHold && !stopped && <CallerSettings />}</>}
+      {hold.on && <button className={`holding ${hold.ready ? 'is-ready' : aim && hold.sec >= aim ? 'is-there' : ''}`} onClick={hold.ready ? hold.stop : () => down(false)}><small>{hold.ready ? 'Get into position' : aim ? `Aim ${aim} s` : 'Hold'}</small><b role="timer">{hold.ready ? Math.ceil(-hold.sec) : Math.floor(hold.sec)}</b><span>{hold.ready ? 'Tap to cancel' : ears && !deaf ? 'Say “stop”, or tap anywhere' : deaf ? 'It cannot hear you just now. Tap anywhere' : 'Tap anywhere when you come down'}</span></button>}
+      {stopped?.ask && <div className="holding heard" role="dialog" aria-label="Your time"><small>{stopped.logged ? `${Math.floor(stopped.sec)} s, logged` : 'Which number did you hear last?'}</small>{stopped.logged && <span>Heard another number last? Tap it.</span>}
+        <div>{heardFrom(stopped.sec).map((v, x) => <button key={v} aria-pressed={stopped.logged && x === 0} aria-label={`${v} seconds${stopped.logged && x === 0 ? '' : ', log it'}`} onClick={() => pick(v)}>{v}</button>)}</div>
+        {stopped.logged ? <button className="quiet" onClick={() => setStopped(null)}>Right as it is</button> : <><button className="quiet" onClick={() => setStopped({ ...stopped, ask: false })}>Another number</button><button className="quiet" onClick={() => setStopped(null)}>Do not log it</button></>}</div>}
       {best > 0 && <p className="hint">Your best: {best} {unit(s)}. Put in what you really got, then log it.</p>}
       {tries && <div className="tries"><Stepper value={log.hit ?? 0} onChange={(v) => logPart(i, { hit: v, of: Math.max(v, log.of ?? 0) })} label="landed" /><span>of</span><Stepper value={log.of ?? 0} onChange={(v) => logPart(i, { of: v, hit: Math.min(v, log.hit ?? 0) })} label="tries" /></div>}
       {HELP.has(s.id) && <div className="tries"><Stepper value={log.help ?? 0} onChange={(v) => logPart(i, { help: v })} label="kg of help" /></div>}
@@ -88,13 +121,15 @@ function Practice({ part, i, log }) {
 const FELT = [['clean', 'Easy to breathe', 'Could have stayed longer'], ['shaky', 'A bit much', 'Held my breath'], ['miss', 'Not today', 'It did not ease']]
 /** One flexibility drill. The clock runs the hold and logs it by itself; one tap logs it without the clock. */
 function Stretch({ part, i, log }) {
-  const s = skillById(part.skill), sets = log.sets ?? [], hold = useClock(), rest = useClock(), [side, setSide] = useState(0), timed = part.unit === 'sec'
+  const s = skillById(part.skill), sets = log.sets ?? [], hold = useCalled(part.target, true), rest = useClock(), [side, setSide] = useState(0), timed = part.unit === 'sec', auto = useRef(false)
   const left = Math.ceil(part.target - hold.sec), pause = Math.ceil(part.rest - rest.sec), full = part.sets, more = sets.length < full
-  const add = () => { logPart(i, { sets: [...sets, part.target] }); setSide(0); if (sets.length + 1 < full) rest.start() }
-  // the other side follows by itself, after a breath to change over
+  const add = () => { logPart(i, { sets: [...sets, part.target] }); setSide(0); if (sets.length + 1 < full) rest.start(); else auto.current = false }
+  const begin = () => { auto.current = true; hold.start(5) }
+  // once the clock is started it runs the drill to its end: the other side and the next round follow by themselves
   const end = () => { hold.stop(); if (part.sides && side === 0) { setSide(1); rest.start() } else add() }
-  useEffect(() => { if (hold.on && left <= 0) { navigator.vibrate?.(200); end() } }, [left, hold.on])
-  useEffect(() => { if (rest.on && pause <= 0) { rest.stop(); navigator.vibrate?.(80) } }, [pause, rest.on])
+  useEffect(() => { if (hold.on && left <= 0) { navigator.vibrate?.(200); end(); sound({ say: part.sides && side === 0 ? 'Change sides' : sets.length + 1 < full ? 'Rest' : 'Done', beep: 'goal' }) } }, [left, hold.on])
+  const go = () => { rest.stop(); if (auto.current) hold.start(3) }
+  useEffect(() => { if (rest.on && pause <= 0) { navigator.vibrate?.(80); go() } }, [pause, rest.on])
   const name = part.sides ? (side ? 'Right side' : 'Left side') : 'Hold'
   return <>
     <Stage id={s.id} small moves />
@@ -105,9 +140,9 @@ function Stretch({ part, i, log }) {
     <p className="effort">{part.role === 'strong' ? 'Slow and even. Stop two short of the last one you could do.' : EFFORT}</p>
     <section className="log">
       <header><b>{setsText(part)}</b><span className="done-sets">{sets.map((v, k) => <button key={k} aria-label={`Take back round ${k + 1}`} title="Tap to take back" onClick={() => logPart(i, { sets: sets.filter((_, q) => q !== k) })}>✓</button>)}{Array.from({ length: Math.max(0, full - sets.length) }, (_, k) => <i key={k} />)}</span></header>
-      {hold.on ? <div className="rest hold" role="timer"><b>{Math.max(0, left)}</b><span>{name}</span><button onClick={end}>Done</button></div>
-        : rest.on ? <div className="rest" role="timer"><b>{pause}</b><span>{side ? 'Change sides' : 'Rest'}</span><button onClick={rest.stop}>Go</button></div>
-          : <div className="set-row">{timed && <button className="time" onClick={hold.start}>{part.sides ? `${name}, ${part.target} s` : `Start ${part.target} s`}</button>}<button className="add" onClick={add}>{more ? (timed ? 'Did it' : `Did ${part.target}${part.sides ? ' a side' : ''}`) : 'One more'}</button></div>}
+      {hold.on ? <div className="rest hold" role="timer"><b>{hold.ready ? Math.ceil(-hold.sec) : Math.max(0, left)}</b><span>{hold.ready ? `${name}: get ready` : name}</span><button onClick={() => { if (hold.ready) { auto.current = false; hold.stop() } else end() }}>{hold.ready ? 'Stop' : 'Done'}</button></div>
+        : rest.on ? <div className="rest" role="timer"><b>{pause}</b><span>{side ? 'Change sides' : 'Rest'}</span><button onClick={go}>Go</button></div>
+          : <div className="set-row">{timed && <button className="time" onClick={begin}>{part.sides ? `${name}, ${part.target} s` : `Start ${part.target} s`}</button>}<button className="add" onClick={add}>{more ? (timed ? 'Did it' : `Did ${part.target}${part.sides ? ' a side' : ''}`) : 'One more'}</button></div>}
     </section>
     <p className="easier"><b>Easier</b> {part.easier}</p>
     {sets.length > 0 && <Felt log={log} i={i} words={FELT} />}
