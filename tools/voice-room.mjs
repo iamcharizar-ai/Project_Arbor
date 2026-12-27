@@ -50,6 +50,19 @@ const cases = {
       await drink(); await tile.getByText(/2\.5 L of 4 L/).waitFor(); await drink(); await tile.getByText(/3\.5 L of 4 L/).waitFor(); await drink(); await tile.getByText(/Goal reached/).waitFor(); step('and done is done'); assert.deepEqual(a.errors, [])
     })
   },
+  async quick() {
+    // Google takes six seconds: the bar, the window and the voice do not wait for it, and what arrives later is not counted again
+    const at0 = new Date(`${T}T08:30:00`).toISOString()
+    await withApps(['lifeos'], { today: T, seed: [...seed, begin, { ...row('vitals', { waterMl: 500 }, T), at: at0 }] }, async ({ device, url, rows }) => {
+      const a = await device({ clock: `${T}T14:00:00` }), p = a.page, bar = p.locator('.tile-water'), w = p.getByRole('dialog', { name: 'Water' }); let ml = 500, n = 0, most = 0, busy = 0; const got = []
+      await p.route(/\/api\/water$/, async (r) => { most = Math.max(most, ++busy); const b = r.request().postDataJSON(); await new Promise((f) => setTimeout(f, 3000)); ml += b.ml; got.push(b.ml); const at = await p.evaluate(() => new Date().toISOString()).catch(() => b.at); rows.push({ id: `q${++n}`, device: 'fixture', type: 'vitals', day: T, at, inserted_at: at, payload: { waterMl: ml } }); busy--; return r.fulfill({ json: { ok: true, waterMl: ml } }).catch(() => {}) })
+      const log = async (size) => { await bar.locator('.vital-body').click(); await w.waitFor(); await w.getByRole('button', { name: size, exact: true }).click(); const t = Date.now(); await w.getByRole('button', { name: /^Log/ }).click(); await w.waitFor({ state: 'detached' }); return () => Date.now() - t }
+      await p.goto(url.lifeos); await bar.getByText('0.5 L of 4 L').waitFor({ timeout: 25000 })
+      const t = await log('500 ml'); await bar.getByText('1 L of 4 L').waitFor(); const took = t(); assert.ok(took < 1500, `${took} ms`); assert.deepEqual(got, []); await p.getByText(/^1 L: /).first().waitFor({ timeout: 2000 }); step(`on the bar ${took} ms after the tap, before Google has answered`)
+      await log('250 ml'); await bar.getByText('1.25 L of 4 L').waitFor({ timeout: 1500 }); for (let i = 0; i < 9; i++) { assert.match(await bar.innerText(), /1\.25 L of 4 L/); await p.waitForTimeout(1000) } assert.deepEqual(got, [500, 250]); assert.equal(most, 1); step('two in a row go one after the other, and the total never jumps')
+      await a.ctx.setOffline(true); await log('500 ml'); await bar.getByText('1.75 L of 4 L · saves when online').waitFor({ timeout: 3000 }); assert.equal(got.length, 2); await a.ctx.setOffline(false); await p.waitForFunction(() => JSON.parse(localStorage.getItem('lifeos.drinks.v1')).length === 0, null, { timeout: 25000 }); assert.deepEqual(got, [500, 250, 500]); assert.match(await bar.innerText(), /1\.75 L of 4 L/); step('no connection: counted, kept, and sent once when it is back'); assert.deepEqual(a.errors, [])
+    })
+  },
   async midnight() {
     await withApps(['lifeos'], { today: T, seed }, async ({ device, url }) => {
       const a = await device({ clock: `${T}T00:40:00` }), p = a.page; await p.goto(url.lifeos); await p.locator('div.voice.is-night').waitFor({ timeout: 25000 }); await p.waitForTimeout(1200); assert.match(await p.locator('.voice-say').innerText(), /^00:40/); assert.equal(await p.locator('.voice-go').count(), 0)
