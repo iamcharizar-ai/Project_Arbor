@@ -1,0 +1,26 @@
+// Arranging today's list in Life OS, the things that are not there every day among them, in a real browser on made-up data.
+//   node --experimental-strip-types tools/arrange-room.mjs      SHOT=<folder> for pictures
+import assert from 'node:assert/strict'
+import { withApps } from './apps.mjs'
+const T = '2027-02-14', N = '2027-02-15', W = '2027-02-21', SHOT = process.env.SHOT, step = (s) => console.log('ok', s)
+const habit = (id, name) => ({ id, name, emoji: '🔹', tier: 'standard', spans: [{ from: '2026-10-01', to: null }] }), row = (type, payload, day = '2027-01-05') => ({ type, day, at: `${day}T02:00:00.000Z`, payload })
+const item = (id, name, emoji, block, rule = { k: 'gap', days: 7 }) => ({ id, name, emoji, tier: 'basic', block, rule })
+const seed = [row('config', { habits: JSON.stringify([habit('brush', 'Brush'), habit('tea', 'Tea'), habit('walk', 'Walk'), habit('read', 'Read')]), deleted: '["gym","woodshed-guitar","arbor-morning","leetcode-coding","steps-goal","water-goal","sleep-before-10"]' }), row('sunday', { tasks: '[]' }), row('vitals', { weightKg: 70 }, '2027-02-11'),
+  row('day_start', {}, T), row('day_start', {}, N), row('day_start', {}, W),
+  row('routines', { plan: JSON.stringify({ v: 1, from: '2027-01-05', routines: { brush: { block: 'morning' }, tea: { block: 'morning' }, walk: { block: 'day' }, read: { block: 'evening' } }, items: [item('nails', 'Nails', '💅', 'morning'), item('sheets', 'Sheets', '🛏️', 'evening'), item('lights-out', 'Lights out', '🌙', 'evening', { k: 'gap', days: 1 })], marks: {} }) })]
+await withApps(['lifeos'], { today: T, seed }, async ({ device, url, of }) => {
+  const list = (p) => p.evaluate(() => { const out = []; let now = ''; for (const li of document.querySelectorAll('li')) { const h = li.querySelector('.part-head'); if (h) now = h.textContent.toLowerCase(); if (li.dataset.habitRow) out.push(`${now}:${li.dataset.habitRow}`) } return out.join(' ') })
+  const open = async (day, o = {}) => { const a = await device({ clock: `${day}T09:30:00`, ...o }); await a.page.goto(url.lifeos); await a.page.locator('[data-habit-row="planning"]').waitFor({ timeout: 25000 }); await a.page.waitForTimeout(900); return a }
+  const a = await open(T, { size: { width: 375, height: 1300 } }), p = a.page, grip = (n) => p.getByRole('button', { name: new RegExp(`^Reorder ${n}`) })
+  const was = 'morning:brush morning:tea morning:r:nails day:walk evening:read evening:r:sheets evening:planning evening:r:lights-out'; assert.equal(await list(p), was)
+  await p.getByRole('button', { name: '⠿ Arrange' }).click(); await grip('Nails').waitFor(); assert.equal(await list(p), was, 'arranging shows the same order'); assert.equal(await grip('Lights out').count(), 0); assert.equal(await grip('Planning').count(), 1); if (SHOT) { await p.waitForTimeout(400); await p.screenshot({ path: `${SHOT}/arrange-all.png` }) } step('what comes round, and planning, can be moved; the last card of the day cannot')
+  // dragged between two everyday ones
+  const row = (k) => p.locator(`[data-habit-row="${k}"]`), g = await grip('Nails').boundingBox(), to = await row('tea').boundingBox(), from = await row('r:nails').boundingBox(), x = g.x + g.width / 2, y = g.y + g.height / 2, d = to.y + to.height / 2 - 14 - from.y
+  await p.mouse.move(x, y); await p.mouse.down(); for (let i = 1; i <= 12; i++) { await p.mouse.move(x, y + (d * i) / 12); await p.waitForTimeout(50) } await p.mouse.up(); await p.waitForTimeout(800); assert.match(await list(p), /^morning:brush morning:r:nails morning:tea /); step('dragged between two everyday ones')
+  await grip('Sheets').focus(); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(400); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(500); const now = 'morning:brush morning:r:nails morning:tea day:r:sheets day:walk evening:read evening:planning evening:r:lights-out'; assert.equal(await list(p), now); step('and past a row of another part of the day, into that part')
+  await p.getByRole('button', { name: '✓ Done arranging' }).click(); await p.waitForTimeout(1500); assert.equal(await list(p), now); const plan = JSON.parse(of('routines').at(-1).payload.plan); assert.equal(plan.items[1].block, 'day'); assert.ok(plan.rows.order.length >= 6)
+  // both done today: a day without them, and the week after on another phone
+  for (const k of ['r:nails', 'r:sheets']) { await row(k).getByRole('button').last().click(); await p.locator('.sheet-go').click(); await p.locator('.sheet-go').waitFor({ state: 'detached' }) } await p.waitForTimeout(1200); assert.deepEqual(a.errors, []); await a.ctx.close()
+  const b = await open(N); assert.equal(await list(b.page), 'morning:brush morning:tea day:walk evening:read evening:planning evening:r:lights-out'); await b.page.getByRole('button', { name: '⠿ Arrange' }).click(); await b.page.getByRole('button', { name: /^Reorder Walk/ }).focus(); await b.page.keyboard.press('ArrowDown'); await b.page.waitForTimeout(1500); assert.deepEqual(b.errors, []); await b.ctx.close()
+  const c = await open(W), l = await list(c.page); assert.match(l, /morning:brush morning:r:nails morning:tea/); assert.match(l, /day:r:sheets/); step('a week later, on another phone, they come back to their places'); assert.deepEqual(c.errors, [])
+})
